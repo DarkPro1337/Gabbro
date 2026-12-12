@@ -139,6 +139,11 @@ Use JUnit 5 for unit tests and an isolated integration harness for server behavi
 - Do not merge a feature branch into `dev` or `main` unless the maintainer asks.
 - Commits are signed with the existing SSH signing key. Do not skip signing.
 - Do not commit or push upstream binaries, decompiled sources, worlds, raw benchmark results, JFR recordings, or credentials. Those paths stay gitignored.
+- New commits and pull request titles use [Conventional Commits](https://www.conventionalcommits.org/). Issues and pull requests stay in English, as required under Documentation.
+- Pull requests use `.github/PULL_REQUEST_TEMPLATE.md`. Mark a validation line `N/A` when it does not apply, including on a documentation-only change.
+- Associate non-trivial implementation work with one GitHub issue and the matching milestone. Reuse an existing issue, milestone, or label. Do not add status, priority, or milestone labels.
+- A pull request states the validation that actually ran and the known limitations. A performance claim needs reproducible benchmark evidence.
+- Do not mark an issue complete before its acceptance criteria are met. Keep this tracking lightweight: do not create a duplicate issue, milestone, or label, and do not create, merge, close, or publish GitHub resources outside the maintainer's authorized scope.
 
 ## 10. Agent workflow and current implementation order
 
