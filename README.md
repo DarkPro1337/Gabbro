@@ -2,7 +2,7 @@
 
 Server-side development foundation for Better than Adventure! 8.0.1. Gabbro is an unofficial project. It is not affiliated with the BTA team or Mojang.
 
-This tree is milestone M2.2. M0, M1, M1.1, M2.0, and M2.1 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, stricter startup checks, an idle benchmark harness, and connected-player profiling. M2.2 adds one opt-in loaded-chunk lookup. It is disabled unless the startup property is set. No connected-player comparison has been collected, and this tree does not claim a speedup. There is no plugin API.
+This tree is milestone M2.2. M0, M1, M1.1, M2.0, and M2.1 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, stricter startup checks, an idle benchmark harness, and connected-player profiling. M2.2 adds one opt-in loaded-chunk lookup. It is disabled unless the startup property is set. One connected-player profile pair is in `docs/benchmarks/m2.2-findings.md`. That pair does not establish a speedup. There is no plugin API.
 
 The Maven group `org.gabbromc` and the version `0.0.1-SNAPSHOT` are local build coordinates. Nothing is published from this repository. License, name, and the namespace are unresolved, so this tree has no license file and is not a release.
 
@@ -150,5 +150,5 @@ The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a
 - Decompiled sources under `upstream/decompiled/8.0.1` are a reference. The Vineflower tree has 1,210 `net.minecraft` Java files. The JAR has 1,447 `net.minecraft` class files. Where they disagree, the JAR is authoritative.
 - License, name, and the `org.gabbromc` namespace are unresolved.
 - The idle baseline has no connected player. Connected-player samples are in `docs/benchmarks/m2.1-findings.md` and are not part of that baseline.
-- The loaded-chunk lookup is off by default. Its design is `docs/adr/0002-loaded-chunk-lookup.md`. Flag-off and flag-on sessions are described in `docs/benchmarks/methodology.md` and have not been run.
+- The loaded-chunk lookup is off by default. Its design is `docs/adr/0002-loaded-chunk-lookup.md`. The first flag-off and flag-on profile pair is `docs/benchmarks/m2.2-findings.md`. The commands for a further pair are in `docs/benchmarks/methodology.md`.
 - Empty-world smoke tick lines still include startup and the stop tick. Use `GABBRO_BENCH` for a measurement window.

@@ -1,6 +1,6 @@
 # ADR 0002: Loaded-chunk lookup
 
-Status: implemented, disabled by default. No connected-player comparison has been collected.
+Status: implemented, disabled by default. One connected-player profile pair is in `docs/benchmarks/m2.2-findings.md`. That pair does not establish a speedup or a regression.
 
 ## Context
 
@@ -59,4 +59,4 @@ Mutable scratch keys, a thread-local `ChunkPos`, and a static cache were rejecte
 - `droppedChunksSet` still uses `ChunkPos` hashing. This change does not alter it.
 - The index is confined to the provider's thread in the same way `chunkMap` is. `ChunkProviderThreaded` is not constructed by `WorldServer`.
 - No protocol, save format, or game rule changes.
-- Connected-player flag-off and flag-on sessions are still to be run. The M2.0 idle spread is not a pass/fail gate.
+- One profiled flag-off then flag-on pair is recorded in `docs/benchmarks/m2.2-findings.md`. It is not a pass/fail result. The M2.0 idle spread is not a regression gate.

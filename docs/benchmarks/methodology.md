@@ -279,6 +279,8 @@ Report, for each window, mean MSPT, p50, p95, p99, maximum, ticks over 50 ms, ef
 
 When the pair is repeated, alternate the order: flag off then flag on, then flag on then flag off. Each `profileSession` is its own JVM and its own world copy.
 
+The first profiled pair, flag off then flag on, is `docs/benchmarks/m2.2-findings.md`. That write-up is one manual pair. It is not a speedup claim.
+
 A disposable tooling check with no player is still `.\gradlew.bat profileSession --console=plain "-Pgabbro.bench.profileProbe=true"`. Add `"-Pgabbro.optimization.loaded-chunk-lookup=true"` on a second probe when the transformed startup path is the thing being checked. That probe is not a connected-player result.
 
 ## What this workload cannot answer
