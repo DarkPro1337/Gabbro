@@ -2,7 +2,7 @@
 
 Server-side development foundation for Better than Adventure! 8.0.1. Gabbro is an unofficial project. It is not affiliated with the BTA team or Mojang.
 
-This tree is milestone M1.1. M0 and M1 remain in place: upstream checks, a server-only Babric mod, and tick instrumentation. M1.1 hardens artifact checks, shutdown verification, and the meaning of the lifecycle and tick logs. There is no plugin API and no performance patch.
+This tree is milestone M2.0. M0, M1, and M1.1 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, and stricter startup checks. M2.0 adds an idle benchmark harness and a preliminary baseline. There is no plugin API and no performance patch.
 
 The Maven group `org.gabbromc` and the version `0.0.1-SNAPSHOT` are local build coordinates. Nothing is published from this repository. License, name, and the namespace are unresolved, so this tree has no license file and is not a release.
 
@@ -17,7 +17,7 @@ The loader decision is recorded in [docs/adr/0001-loader-integration.md](docs/ad
 
 `upstream/`, `run/`, and build outputs are gitignored. Worlds under `run/` are disposable.
 
-On a POSIX checkout, `gradlew` must be executable. `.gitattributes` marks it as LF text. This repository has no commits yet, so the executable bit is not stored. The CI workflow runs `chmod +x gradlew`.
+On a POSIX checkout, `gradlew` is tracked as executable. `.gitattributes` marks it as LF text. The CI workflow also runs `chmod +x gradlew`.
 
 ## Version string and JAR hash
 
@@ -140,7 +140,7 @@ The large maximums are single ticks. On these smoke runs the maximum is the fina
 
 JDK 17 is installed. The Java 17 server runtime has not been executed. The local BTA 8.0.1 Prism instance was not driven, so client compatibility is still unchecked.
 
-The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, Gabbro's window was about 2400 ticks at 20.0 entries per second and a mean `doTick()` of 0.305–0.350 ms. That is not a comparison with the original server. No performance patch is included.
+The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, three Gabbro windows had a mean `doTick()` of 0.305–0.350 ms. That spread is preliminary evidence from those three runs. It is not a regression threshold and it is not a comparison with the original server. No performance patch is included. The measurement contract, including wall-clock closure and session retention, is `docs/benchmarks/methodology.md`.
 
 ## Current limits
 
