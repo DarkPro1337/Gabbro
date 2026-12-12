@@ -7,9 +7,15 @@ These instructions apply to the entire repository unless a more specific `AGENTS
 - Target upstream: **BTA 8.0.1** only for the initial release.
 - Current milestone: **M1.1 — foundation hardening** of the working M1 loader, lifecycle hooks, and tick instrumentation. M0 and M1 are implemented in this working tree. M2 optimizations have not started.
 - The tested server runtime is Temurin 21, selected with the Gradle Java 21 toolchain. Gabbro class files are Java 17 bytecode. A Java 17 server run has not been executed. An unmodified BTA client has not been connected.
-- Read `gabbro-project-plan.html` for the engineering proposal, roadmap, and design rationale. The proposal contains hypotheses and planned interfaces, not implemented features. Inspect the actual repository before assuming anything exists.
+- Read `docs/architecture/gabbro-project-plan.md` for the engineering proposal, roadmap, and design rationale. The proposal contains hypotheses and planned interfaces, not implemented features. Inspect the actual repository before assuming anything exists.
 - Preserve compatibility with an unmodified BTA client, existing world saves, and original game mechanics. Do not require client-side Gabbro installation.
 - Prefer small, independently verifiable changes. Do not implement future milestones or introduce major architectural changes unless requested.
+
+## Documentation
+
+- Write tracked project documentation, code comments, commit messages, issues, and pull requests in English.
+- Prefer Markdown for repository documentation.
+- Keep architecture proposals distinct from verified implementation status.
 
 ## 1. Upstream and source-of-truth rules
 
