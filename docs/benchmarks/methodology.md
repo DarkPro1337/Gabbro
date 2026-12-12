@@ -20,7 +20,7 @@ Gabbro keeps the lifetime `GABBRO_TICK_STATS` line. That line still includes sta
 
 The benchmark window is a second recorder. It starts on the first `doTick()` entry at or after `gabbro.bench.warmupSeconds` from the first tick, and it closes on the next `doTick()` entry at or after `gabbro.bench.measureSeconds` from the open. That closing tick is not recorded. A tick that starts inside the window is kept even if it runs past the deadline, including a GC pause that lands inside it.
 
-`GABBRO_BENCH_OPEN` is written on the tick that opens the window, before that tick returns. It does not change which ticks are sampled. A line from an older session that has no open marker is still read from `GABBRO_BENCH` alone.
+`GABBRO_BENCH_OPEN` is written on the tick that opens the window, before that tick returns. It does not change which ticks are sampled. The harness accepts that line only when it comes from the Gabbro logger in the form `[HH:mm:ss] [Gabbro/INFO]: GABBRO_BENCH_OPEN ...`. Chat and other loggers can contain the same words and do not open or close a window. A line from an older session that has no open marker is still read from `GABBRO_BENCH` alone when that line has the same logger prefix.
 
 The window therefore excludes:
 
@@ -126,7 +126,7 @@ Full baseline. Omit `gabbro.bench.configs`. The task then runs original, Babric,
 .\gradlew.bat benchmark "-Pgabbro.bench.warmup=60" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.runs=3" "-Pgabbro.bench.scenario=warm"
 ```
 
-Do not start a second `benchmark` while one is running. The task takes an exclusive lock at `run/benchmarks/benchmark.lock` and releases it when the process exits, including after a crash. `smokeTest` does not take that lock. Do not run it beside a benchmark whose numbers you intend to keep: it competes for the same machine.
+Do not start a second `benchmark` while one is running. The task tries `run/benchmarks/benchmark.lock` and stops immediately when another invocation holds it. It does not wait. A normal interrupt destroys the managed server and waits for that process to exit before the lock is released. If the driver JVM is killed without running its shutdown hook, the operating system releases the lock even if the server is still running. The hook is best-effort and does not run after an uncatchable termination. `smokeTest` does not take that lock. Do not run it beside a benchmark whose numbers you intend to keep: it competes for the same machine.
 
 ## Phase timings
 
@@ -141,7 +141,7 @@ Each row records harness wall-clock durations, separately from the in-process `w
 | `shutdownMs` | `stop` is written | The process exits |
 | `processingMs` | Process exit | The result text is validated, immediately before it is written |
 
-The harness polls the log every 400 ms, so `warmupMs` and `measurementMs` can be short by about one poll. `wallMs` is still the in-process duration from window open to the closing tick. Formal GC cuts still use ready time plus the configured warmup and measure. They do not use these observed phases. Interactive GC cuts use the observed phases because each window starts when its command is accepted.
+The harness polls the log every 400 ms, so `warmupMs` and `measurementMs` can be short by about one poll. `wallMs` is still the in-process duration from window open to the closing tick. Formal GC cuts still use ready time plus the configured warmup and measure. They do not use these observed phases. Interactive GC cuts use the harness offsets from process start to the observed open and close of that window, so an earlier window and the gap before the next one are not included. Those offsets are still harness time, not JVM uptime. The same approximation between process start and the GC log clock remains. Identical metric definitions do not mean the instrumentation overhead is unchanged: the tick path no longer allocates a list on every tick, and that difference is not itself a measured speedup.
 
 `runtimeSetupMs` and `worldCopyMs` exist so a later change can see whether extracting the Babric zip, or copying the fixture, dominates setup.
 
@@ -183,6 +183,49 @@ Profile recordings use the JDK 21 flag:
 ```
 
 `settings=profile` enables allocation and CPU sampling. That has overhead, so a JFR run is stored separately (`summary-jfr.tsv`) and is not mixed into the baseline table. Recordings stay local. Inspection uses `jfr summary` and `jfr print` from the same JDK. async-profiler is not used.
+
+## Manual connected-player session
+
+`gabbro.bench.windows` sends a fixed schedule and then stops the server. It is not the session used while a person is connected. `profileSession` starts one Gabbro JVM with the benchmark heap, GC log, and loopback world. It does not pass `gabbro.bench.measureSeconds`, so no window is armed at startup, and it does not start JFR. The maintainer types each window on that server's console and starts each recording with `jcmd` after the window opens. Java 21 remains the runtime for this session. Do not point `gabbro.server.java` at Java 17 for it.
+
+Start it from the repository in its own terminal, and leave that terminal open:
+
+```bat
+.\gradlew.bat profileSession --console=plain
+```
+
+The task prints `GABBRO_PROFILE pid=<pid> address=127.0.0.1 directory=<session>`. The dedicated-server port is 35583. Connect an unmodified BTA 8.0.1 client to `127.0.0.1:35583`. The world is a disposable copy of the warm benchmark fixture. Walking away from that spawn is what generates new chunks.
+
+In the server console, for each workload, arm one window and leave the client doing only that workload until the window closes:
+
+```text
+gabbro-bench window 10 60
+```
+
+When the log shows `GABBRO_BENCH_OPEN` for that window, start a recording from another terminal. Use the JDK 21 `jcmd` beside the server runtime:
+
+```text
+jcmd <pid> JFR.start name=connected-idle settings=profile filename=connected-idle.jfr
+```
+
+Stop that recording when `GABBRO_BENCH` closes the window, and before `stop`:
+
+```text
+jcmd <pid> JFR.stop name=connected-idle
+```
+
+Use a different `name` and `filename` for each workload: `connected-idle`, `existing-chunks`, and `new-chunks`. Run those files from the session directory printed by `GABBRO_PROFILE`, so the recordings stay next to that server's `logs/latest.log` and `gc.log`. The bench lines in that log are the MSPT record. This task does not write a `result.properties` row for those windows, because it does not observe their open and close times.
+
+Suggested order, all on the same server and the same disposable world:
+
+1. Connect the unmodified client. Confirm the client reaches the world. No Gabbro mod belongs on the client.
+2. Stand still. Arm `connected-idle`, start its recording after `GABBRO_BENCH_OPEN`, and stop the recording when the window closes.
+3. Walk through chunks that are already generated. Repeat the window and use `existing-chunks`.
+4. Walk into terrain that has not been generated. Repeat the window and use `new-chunks`.
+5. Send chat and place a block during one of the windows, or in a short extra `gabbro-bench window 0 15` if those actions should not be mixed into the three workloads.
+6. Disconnect, type `stop`, and after the server exits check that the placed block is still in the world copy under the printed session directory.
+
+Do not run `benchmark` or `smokeTest` while this server is up.
 
 ## What this workload cannot answer
 
