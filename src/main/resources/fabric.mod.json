@@ -3,7 +3,7 @@
   "id": "gabbro",
   "version": "${version}",
   "name": "Gabbro",
-  "description": "Server-side lifecycle and tick instrumentation for Better than Adventure.",
+  "description": "Server-side lifecycle, tick instrumentation, and an opt-in loaded-chunk lookup for Better than Adventure.",
   "environment": "server",
   "entrypoints": {
     "server": [

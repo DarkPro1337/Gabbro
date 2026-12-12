@@ -59,6 +59,7 @@ class SessionManifestTest {
                 configs=original,babric,gabbro
                 mode=formal
                 windows=none
+                loadedChunkLookup=false
                 fixtureSetupMs=0
                 seed=gabbro-m2
                 viewDistance=10

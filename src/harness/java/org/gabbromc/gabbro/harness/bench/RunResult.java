@@ -26,6 +26,7 @@ final class RunResult {
     String warmupSeconds;
     String measureSeconds;
     String jfr;
+    String loadedChunkLookup = "false";
     String doneNs = "n/a";
     String gcPauses = "n/a";
     String gcPauseMs = "n/a";
@@ -71,6 +72,7 @@ final class RunResult {
                 + "warmupSeconds=" + warmupSeconds + "\n"
                 + "measureSeconds=" + measureSeconds + "\n"
                 + "jfr=" + jfr + "\n"
+                + "loadedChunkLookup=" + loadedChunkLookup + "\n"
                 + "doneNs=" + doneNs + "\n"
                 + "gcPauses=" + gcPauses + "\n"
                 + "gcPauseMs=" + gcPauseMs + "\n"

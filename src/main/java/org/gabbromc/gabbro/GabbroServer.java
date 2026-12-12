@@ -30,7 +30,9 @@ public final class GabbroServer implements DedicatedServerModInitializer {
                             + " and this process reports " + Global.VERSION
                             + ". This is a version-string check, not a JAR hash.");
         }
+        boolean loadedChunkLookup = LoadedChunkLookupFlag.enabled();
         LOGGER.info("GABBRO_INITIALIZED version={} bta={}", version, Global.VERSION);
+        LOGGER.info("GABBRO_OPTIMIZATION id={} enabled={}", LoadedChunkLookupFlag.ID, loadedChunkLookup);
     }
 
     public static boolean onServerThread() {

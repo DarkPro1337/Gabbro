@@ -237,6 +237,45 @@ A disposable tooling check, with no connected player, is `.\gradlew.bat profileS
 
 The 12 Dec 2026 session that used the console commands above is `docs/benchmarks/m2.1-findings.md`. That write-up is one manual JVM. It is not a formal repetition of the idle baseline.
 
+## Loaded-chunk lookup comparison
+
+The optimization id is `loaded-chunk-lookup`. It is off when `gabbro.optimization.loaded-chunk-lookup` is absent. The only explicit values are `true` and `false`. The choice is made before Mixin transforms `ChunkProviderServer` and `World`. A running server cannot switch it.
+
+Flag-off Gabbro uses the same JVM argument string as earlier benchmark sessions. Flag-on Gabbro adds `-Dgabbro.optimization.loaded-chunk-lookup=true` and nothing else. Manifests, per-run `result.properties`, and profile `workload.properties` record `loadedChunkLookup`. Manifests written before this field existed do not have it. Do not fill it in later.
+
+Startup logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true` or `enabled=false`. When the provider is transformed, the first world also logs `applied=true`.
+
+Use two separate `profileSession` processes. Each one copies the warm fixture into a new session directory. Do not put both flags in one JVM.
+
+Flag off:
+
+```bat
+.\gradlew.bat profileSession --console=plain
+```
+
+Flag on:
+
+```bat
+.\gradlew.bat profileSession --console=plain "-Pgabbro.optimization.loaded-chunk-lookup=true"
+```
+
+Quote the `-P` argument in PowerShell. Both use Temurin 21, `-Xms1G -Xmx1G -XX:+UseG1GC -XX:+AlwaysPreTouch`, the diagnostic flags, seed `gabbro-m2`, view distance 10, and a disposable copy of the accepted warm fixture. Connect an unmodified BTA 8.0.1 client to `127.0.0.1:35583`.
+
+The inspected fixture `20261212T145620273Z-3e99910e-prep` has every overworld chunk with x and z from -10 to 10 in its region headers (441 chunks), plus a margin out to about x -13..11 and z -10..14. A later fixture prepared with the same seed and view distance is the same generator. Re-count the headers if the fixture identity changes.
+
+In each session, after the client is in the world:
+
+1. Stand still and run `profile connected-idle 10 120`. Wait for `GABBRO_PROFILE_COMPLETED`.
+2. Run `profile resident-spawn 10 120`. During the 120-second measurement, walk on the ground inside chunks x=-8..8 and z=-8..8. That square is inside the generated -10..10 square. The corners in block coordinates are (-120, -120), (136, -120), (136, 136), and (-120, 136). Repeat the rectangle until the window ends. Do not cross into chunk 9 or -9. This is not the M2.1 `existing-chunks` window: that recording included chunk generation.
+
+`profile` starts a JDK `profile` recording for the measurement window. Compare those files only with other `profile` windows. For an unprofiled pair, do not run `profile`. In a flag-off session and a flag-on session, stand still through `gabbro-bench window 10 120`, then walk the same rectangle through a second `gabbro-bench window 10 120`. Write down which window was standing and which was walking. Do not compare a `gabbro-bench` window with a `profile` window.
+
+Report, for each window, mean MSPT, p50, p95, p99, maximum, ticks over 50 ms, effective TPS, and GC pauses. For the recordings, also report server-thread execution samples per second of recording and that count's share of the server-thread samples, plus `ChunkPos` allocation sample weights and counts after setting aside the opening sample described in `docs/benchmarks/m2.1-findings.md`. Note work outside `doTick` when it shows up. The M2.0 idle spread is not a pass/fail gate. One pair is not a speedup claim.
+
+When the pair is repeated, alternate the order: flag off then flag on, then flag on then flag off. Each `profileSession` is its own JVM and its own world copy.
+
+A disposable tooling check with no player is still `.\gradlew.bat profileSession --console=plain "-Pgabbro.bench.profileProbe=true"`. Add `"-Pgabbro.optimization.loaded-chunk-lookup=true"` on a second probe when the transformed startup path is the thing being checked. That probe is not a connected-player result.
+
 ## What this workload cannot answer
 
 An empty server does not fill `NetworkManager`'s packet lists, does not call `PlayerServer.tickSendChunks()` for a connected player, and does not stream chunks. A quiet spawn also may not fill the lighting queue. Those paths can be described from bytecode and still have no measured cost here.

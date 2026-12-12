@@ -2,7 +2,7 @@
 
 Server-side development foundation for Better than Adventure! 8.0.1. Gabbro is an unofficial project. It is not affiliated with the BTA team or Mojang.
 
-This tree is milestone M2.1. M0, M1, M1.1, and M2.0 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, stricter startup checks, and an idle benchmark harness. M2.1 adds configuration selection, phase timings, and more than one measurement window in a single interactive server. There is no plugin API and no performance patch.
+This tree is milestone M2.2. M0, M1, M1.1, M2.0, and M2.1 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, stricter startup checks, an idle benchmark harness, and connected-player profiling. M2.2 adds one opt-in loaded-chunk lookup. It is disabled unless the startup property is set. No connected-player comparison has been collected, and this tree does not claim a speedup. There is no plugin API.
 
 The Maven group `org.gabbromc` and the version `0.0.1-SNAPSHOT` are local build coordinates. Nothing is published from this repository. License, name, and the namespace are unresolved, so this tree has no license file and is not a release.
 
@@ -140,7 +140,7 @@ The large maximums are single ticks. On these smoke runs the maximum is the fina
 
 JDK 17 is installed. `smokeTest` on Temurin 17.0.21.1 completed as a lifecycle run, and a five-second `profile diagnostic 1 5` completed on that same runtime. The connected-player profile ran on Temurin 21 and has not been repeated on Java 17. Client connection and the placed-block restart are recorded in `docs/benchmarks/m2.1-findings.md`.
 
-The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, three Gabbro windows had a mean `doTick()` of 0.305–0.350 ms. That spread is preliminary evidence from those three runs. It is not a regression threshold and it is not a comparison with the original server. No performance patch is included. The measurement contract, including wall-clock closure and session retention, is `docs/benchmarks/methodology.md`.
+The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, three Gabbro windows had a mean `doTick()` of 0.305–0.350 ms. That spread is preliminary evidence from those three runs. It is not a regression threshold and it is not a comparison with the original server. Those runs did not set `gabbro.optimization.loaded-chunk-lookup`, so the lookup patch was not applied. The measurement contract, including wall-clock closure and session retention, is `docs/benchmarks/methodology.md`.
 
 ## Current limits
 
@@ -150,4 +150,5 @@ The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a
 - Decompiled sources under `upstream/decompiled/8.0.1` are a reference. The Vineflower tree has 1,210 `net.minecraft` Java files. The JAR has 1,447 `net.minecraft` class files. Where they disagree, the JAR is authoritative.
 - License, name, and the `org.gabbromc` namespace are unresolved.
 - The idle baseline has no connected player. Connected-player samples are in `docs/benchmarks/m2.1-findings.md` and are not part of that baseline.
+- The loaded-chunk lookup is off by default. Its design is `docs/adr/0002-loaded-chunk-lookup.md`. Flag-off and flag-on sessions are described in `docs/benchmarks/methodology.md` and have not been run.
 - Empty-world smoke tick lines still include startup and the stop tick. Use `GABBRO_BENCH` for a measurement window.

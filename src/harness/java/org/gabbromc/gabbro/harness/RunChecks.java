@@ -54,6 +54,7 @@ public final class RunChecks {
         if (initializedAt < 0 || initializedAt > doneAt) {
             throw new IllegalStateException("Missing " + initialized + " before the server became ready");
         }
+        requireLoadedChunkLookup(log, initializedAt, doneAt);
         if (!log.contains("- gabbro " + modVersion)) {
             throw new IllegalStateException("Fabric did not load gabbro " + modVersion);
         }
@@ -94,6 +95,26 @@ public final class RunChecks {
             if (rate <= 0.0 || rate > 100_000.0) {
                 throw new IllegalStateException("Effective TPS is not usable");
             }
+        }
+    }
+
+    public static void requireLoadedChunkLookup(String log, int initializedAt, int doneAt) {
+        String marker = "GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=";
+        int at = log.indexOf(marker);
+        if (at < initializedAt || at > doneAt) {
+            throw new IllegalStateException("Missing loaded-chunk lookup flag state before the server became ready");
+        }
+        boolean enabled = log.startsWith("true", at + marker.length());
+        if (!enabled && !log.startsWith("false", at + marker.length())) {
+            throw new IllegalStateException("Loaded-chunk lookup flag state is not true or false");
+        }
+        int applied = log.indexOf("GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true");
+        if (enabled) {
+            if (applied < 0 || applied > doneAt) {
+                throw new IllegalStateException("Loaded-chunk lookup was enabled but the transformed provider did not load");
+            }
+        } else if (applied >= 0) {
+            throw new IllegalStateException("Loaded-chunk lookup was disabled but its transformation was applied");
         }
     }
 

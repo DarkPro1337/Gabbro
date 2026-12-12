@@ -28,6 +28,7 @@ public final class BenchmarkRecords {
         "warmupSeconds",
         "measureSeconds",
         "jfr",
+        "loadedChunkLookup",
         "doneNs",
         "gcPauses",
         "gcPauseMs",
@@ -105,6 +106,10 @@ public final class BenchmarkRecords {
         String jfr = required(properties, "jfr");
         if (!jfr.equals("true") && !jfr.equals("false")) {
             throw new IllegalArgumentException("jfr must be true or false");
+        }
+        String loadedChunkLookup = required(properties, "loadedChunkLookup");
+        if (!loadedChunkLookup.equals("true") && !loadedChunkLookup.equals("false")) {
+            throw new IllegalArgumentException("loadedChunkLookup must be true or false");
         }
         DurationLimits.parseSeconds(required(properties, "warmupSeconds"), "warmupSeconds", 0, DurationLimits.MAX_SECONDS);
         long measureSeconds = DurationLimits.parseSeconds(

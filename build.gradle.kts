@@ -46,6 +46,11 @@ sourceSets.named("main") {
     runtimeClasspath += harnessSource.output
 }
 
+sourceSets.named("test") {
+    compileClasspath += harnessSource.output
+    runtimeClasspath += harnessSource.output
+}
+
 sourceSets.named("harnessTest") {
     compileClasspath += harnessSource.output
     runtimeClasspath += harnessSource.output
@@ -81,9 +86,11 @@ dependencies {
     compileOnly(libs.sponge.mixin) {
         isTransitive = false
     }
+    compileOnly(libs.asm.tree)
     compileOnly(libs.slf4j.api)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    testImplementation(files(upstreamJar))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     "harnessTestImplementation"(platform(libs.junit.bom))
     "harnessTestImplementation"(libs.junit.jupiter)
@@ -613,22 +620,43 @@ fun prepareBabricWorkDir(workDir: File, port: String, gabbroMod: File?) {
     prepareServerProperties(workDir, port, disableAutosave = gabbroMod != null)
 }
 
-fun babricCommand(javaExecutable: File, port: String): List<String> {
-    return listOf(
+fun babricCommand(javaExecutable: File, port: String, loadedChunkLookup: String? = null): List<String> {
+    val command = mutableListOf(
         javaExecutable.absolutePath,
         "-XX:+UnlockDiagnosticVMOptions",
         "-XX:-UseBASE64Intrinsics",
         "-Xms512M",
         "-Xmx1G",
-        "-jar",
-        "fabric-server-launch.jar",
-        "nogui",
-        "--offline",
-        "--world",
-        "baseline",
-        "--port",
-        port,
     )
+    if (loadedChunkLookup != null) {
+        command.add("-Dgabbro.optimization.loaded-chunk-lookup=$loadedChunkLookup")
+    }
+    command.add("-jar")
+    command.add("fabric-server-launch.jar")
+    command.add("nogui")
+    command.add("--offline")
+    command.add("--world")
+    command.add("baseline")
+    command.add("--port")
+    command.add(port)
+    return command
+}
+
+fun loadedChunkLookupSetting(): String? {
+    val value = findProperty("gabbro.optimization.loaded-chunk-lookup") ?: return null
+    if (value !is String || (value != "true" && value != "false")) {
+        throw GradleException("gabbro.optimization.loaded-chunk-lookup must be true or false")
+    }
+    return value
+}
+
+fun loadedChunkLookupArguments(): List<String> {
+    val setting = loadedChunkLookupSetting()
+    return if (setting == null) {
+        listOf("--loaded-chunk-lookup-raw", "0", "--loaded-chunk-lookup-supplied", "no")
+    } else {
+        listOf("--loaded-chunk-lookup-raw", setting, "--loaded-chunk-lookup-supplied", "yes")
+    }
 }
 
 tasks.register("runBabricServer") {
@@ -682,7 +710,7 @@ tasks.register("runGabbroServer") {
             )
             val (exitCode, logText) = runStoppedServer(
                 workDir,
-                babricCommand(javaExecutable, port),
+                babricCommand(javaExecutable, port, loadedChunkLookupSetting()),
                 logFile,
                 workDir.resolve("logs/stdout-cycle-${cycle + 1}.log"),
                 workDir.resolve("logs/stderr-cycle-${cycle + 1}.log"),
@@ -780,6 +808,7 @@ tasks.register<JavaExec>("benchmark") {
                 arguments += "--$name-supplied"
                 arguments += supplied.second
             }
+            arguments += loadedChunkLookupArguments()
             return arguments
         }
     })
@@ -815,7 +844,7 @@ tasks.register<JavaExec>("profileSession") {
                 "--configs-raw", "gabbro", "--configs-supplied", "yes",
                 "--windows-raw", "0", "--windows-supplied", "no",
                 "--manual-raw", "true", "--manual-supplied", "yes",
-            ) + profileProbeArguments()
+            ) + profileProbeArguments() + loadedChunkLookupArguments()
         }
     })
 }

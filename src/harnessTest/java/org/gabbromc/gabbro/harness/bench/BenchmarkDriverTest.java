@@ -18,6 +18,10 @@ class BenchmarkDriverTest {
         assertEquals("gabbro", parsed.get("--configs-raw"));
         assertEquals("yes", parsed.get("--configs-supplied"));
         assertEquals("no", parsed.get("--windows-supplied"));
+        Map<String, String> enabled = BenchmarkDriver.parseArguments(sample(
+                "--loaded-chunk-lookup-raw", "true",
+                "--loaded-chunk-lookup-supplied", "yes"));
+        assertEquals("true", enabled.get("--loaded-chunk-lookup-raw"));
     }
 
     @Test

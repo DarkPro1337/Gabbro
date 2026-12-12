@@ -74,6 +74,25 @@ class RunChecksTest {
     }
 
     @Test
+    void loadedChunkLookupMustMatchWhetherTheProviderWasTransformed() {
+        String enabled = gabbroLog()
+                .replace("enabled=false", "enabled=true")
+                .replace("Preparing level \"baseline\"",
+                        "GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true\nPreparing level \"baseline\"");
+        RunChecks.requireGabbroRun("0", enabled, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1");
+
+        String enabledWithoutApply = gabbroLog().replace("enabled=false", "enabled=true");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", enabledWithoutApply, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1"));
+
+        String disabledButApplied = gabbroLog().replace(
+                "Preparing level \"baseline\"",
+                "GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true\nPreparing level \"baseline\"");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", disabledButApplied, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1"));
+    }
+
+    @Test
     void plainBabricRejectsGabbroAndHalplibe() {
         assertThrows(IllegalStateException.class, () -> RunChecks.requirePlainBabric(
                 "0",
@@ -163,6 +182,7 @@ class RunChecksTest {
                 \t- gabbro 0.0.1-SNAPSHOT
                 Compatibility level set to JAVA_17
                 GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false
                 Preparing level "baseline"
                 Starting Minecraft server on 127.0.0.1:35572
                 Done (10ns)!

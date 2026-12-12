@@ -27,6 +27,7 @@ public final class SessionManifest {
         "configs",
         "mode",
         "windows",
+        "loadedChunkLookup",
         "fixtureSetupMs",
         "seed",
         "viewDistance",
@@ -79,6 +80,10 @@ public final class SessionManifest {
         String jfr = properties.getProperty("jfr").trim();
         if (!jfr.equals("true") && !jfr.equals("false")) {
             throw new IllegalArgumentException("jfr must be true or false");
+        }
+        String loadedChunkLookup = properties.getProperty("loadedChunkLookup").trim();
+        if (!loadedChunkLookup.equals("true") && !loadedChunkLookup.equals("false")) {
+            throw new IllegalArgumentException("loadedChunkLookup must be true or false");
         }
         String configs = properties.getProperty("configs").trim();
         BenchmarkConfig.parseConfigs(configs);

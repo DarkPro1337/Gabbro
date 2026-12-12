@@ -75,6 +75,7 @@ class ProfileSessionTest {
         assertEquals("2", workload.get("startDiscrepancyMs"));
         assertEquals("3", workload.get("stopDiscrepancyMs"));
         assertEquals("4000", workload.get("windowWallMs"));
+        assertEquals(Boolean.toString(org.gabbromc.gabbro.LoadedChunkLookupFlag.enabled()), workload.get("loadedChunkLookup"));
         assertTrue(Files.size(evidence.resolve("recording.jfr")) > 0L);
         Map<String, String> metrics = properties(evidence.resolve("metrics.properties"));
         assertEquals("completed", metrics.get("status"));
