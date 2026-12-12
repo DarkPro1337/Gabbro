@@ -232,6 +232,8 @@ Do not run `benchmark` or `smokeTest` while this server is up.
 
 A disposable tooling check, with no connected player, is `.\gradlew.bat profileSession --console=plain "-Pgabbro.bench.profileProbe=true"`. It sends `profile diagnostic 1 5`, waits for `GABBRO_PROFILE_COMPLETED`, and then stops. That recording is not a connected-player result.
 
+The 12 Dec 2026 session that used the console commands above is `docs/benchmarks/m2.1-findings.md`. That write-up is one manual JVM. It is not a formal repetition of the idle baseline.
+
 ## What this workload cannot answer
 
 An empty server does not fill `NetworkManager`'s packet lists, does not call `PlayerServer.tickSendChunks()` for a connected player, and does not stream chunks. A quiet spawn also may not fill the lighting queue. Those paths can be described from bytecode and still have no measured cost here.
