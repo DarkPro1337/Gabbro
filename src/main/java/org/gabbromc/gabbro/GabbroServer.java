@@ -33,22 +33,24 @@ public final class GabbroServer implements DedicatedServerModInitializer {
         LOGGER.info("GABBRO_INITIALIZED version={} bta={}", version, Global.VERSION);
     }
 
-    public static void checkServerThread() {
+    public static boolean onServerThread() {
         Thread actual = Thread.currentThread();
         Thread expected = serverThread;
         if (expected == null) {
             serverThread = actual;
-            return;
+            return true;
         }
-        if (expected == actual || mismatchLogged) {
-            return;
+        if (expected == actual) {
+            return true;
         }
-        mismatchLogged = true;
-        LOGGER.error("GABBRO_THREAD_MISMATCH expected={} actual={}", expected.getName(), actual.getName());
+        if (!mismatchLogged) {
+            mismatchLogged = true;
+            LOGGER.error("GABBRO_THREAD_MISMATCH expected={} actual={}", expected.getName(), actual.getName());
+        }
+        return false;
     }
 
     public static void onShutdownBegin() {
-        checkServerThread();
         if (shutdownBegan) {
             return;
         }
@@ -57,12 +59,14 @@ public final class GabbroServer implements DedicatedServerModInitializer {
     }
 
     public static void onShutdownComplete() {
-        checkServerThread();
         if (shutdownCompleted) {
             return;
         }
         shutdownCompleted = true;
         LOGGER.info("GABBRO_SHUTDOWN_COMPLETE");
+        if (!onServerThread()) {
+            return;
+        }
         LOGGER.info(TickStats.SERVER.snapshot().toLogLine());
     }
 }

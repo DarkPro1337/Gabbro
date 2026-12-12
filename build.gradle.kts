@@ -99,6 +99,7 @@ tasks.named<ProcessResources>("processResources") {
 tasks.named<Jar>("jar") {
     from(harnessSource.output) {
         include("org/gabbromc/gabbro/TickStats*.class")
+        include("org/gabbromc/gabbro/MeasurementWindow.class")
     }
 }
 
@@ -168,6 +169,20 @@ fun call(type: Class<*>, method: String, vararg args: String) {
 
 fun callBoolean(type: Class<*>, method: String, arg: String): Boolean {
     return type.getMethod(method, String::class.java).invoke(null, arg) as Boolean
+}
+
+fun callHarness(className: String, method: String, vararg args: String): String {
+    val urls = harnessSource.output.classesDirs.files.map { it.toURI().toURL() }.toTypedArray()
+    val loader = URLClassLoader(urls, Thread.currentThread().contextClassLoader)
+    try {
+        val type = loader.loadClass(className)
+        val types = Array(args.size) { String::class.java }
+        return type.getMethod(method, *types).invoke(null, *args)?.toString() ?: ""
+    } catch (invocation: InvocationTargetException) {
+        throw GradleException(invocation.targetException.message ?: invocation.targetException.toString())
+    } finally {
+        loader.close()
+    }
 }
 
 val verifyUpstream = tasks.register("verifyUpstream") {
@@ -705,4 +720,338 @@ tasks.register("smokeTest") {
     group = "verification"
     description = "Runs the original server, a cold Babric start, and a cold then warm Gabbro start."
     dependsOn("runOriginalServer", "runBabricServer", "runGabbroServer")
+}
+
+val benchWarmupSeconds = (findProperty("gabbro.bench.warmup") as String?)?.toIntOrNull() ?: 60
+val benchMeasureSeconds = (findProperty("gabbro.bench.measure") as String?)?.toIntOrNull() ?: 120
+val benchRuns = (findProperty("gabbro.bench.runs") as String?)?.toIntOrNull() ?: 3
+val benchScenario = (findProperty("gabbro.bench.scenario") as String?) ?: "warm"
+val benchJfr = (findProperty("gabbro.bench.jfr") as String?) == "true"
+
+fun writeBenchmarkProperties(workDir: File, port: String) {
+    workDir.resolve("server.properties").writeText(
+        """
+        server-ip=127.0.0.1
+        online-mode=false
+        level-seed=gabbro-m2
+        server-port=$port
+        view-distance=10
+        difficulty=2
+        max-players=20
+        spawn-monsters=true
+        autosaveInterval=0
+        """.trimIndent() + "\n",
+    )
+}
+
+fun benchmarkJvmPrefix(javaExecutable: File, instrumented: Boolean): List<String> {
+    val prefix = mutableListOf(
+        javaExecutable.absolutePath,
+        "-XX:+UnlockDiagnosticVMOptions",
+        "-XX:-UseBASE64Intrinsics",
+        "-Xms1G",
+        "-Xmx1G",
+        "-XX:+UseG1GC",
+        "-XX:+AlwaysPreTouch",
+        "-Xlog:gc*:file=gc.log:time,uptime,level,tags",
+    )
+    if (instrumented) {
+        prefix += "-Dgabbro.bench.warmupSeconds=$benchWarmupSeconds"
+        prefix += "-Dgabbro.bench.measureSeconds=$benchMeasureSeconds"
+    }
+    if (benchJfr) {
+        prefix += "-XX:StartFlightRecording=filename=recording.jfr,settings=profile,dumponexit=true,disk=true"
+    }
+    return prefix
+}
+
+fun copyWorld(source: File, destination: File) {
+    if (destination.exists()) {
+        destination.deleteRecursively()
+    }
+    source.copyRecursively(destination)
+}
+
+fun runMeasuredServer(
+    workDir: File,
+    command: List<String>,
+    logFile: File,
+    stdout: File,
+    stderr: File,
+    waitForBench: Boolean,
+    idleSeconds: Int,
+): Triple<Int, Long, Long> {
+    resetLog(logFile)
+    stdout.parentFile.mkdirs()
+    stdout.delete()
+    stderr.delete()
+    val started = System.nanoTime()
+    val process = ProcessBuilder(command)
+        .directory(workDir)
+        .redirectOutput(stdout)
+        .redirectError(stderr)
+        .start()
+    var readyAt = 0L
+    try {
+        val readyDeadline = started + TimeUnit.SECONDS.toNanos(180)
+        while (System.nanoTime() < readyDeadline) {
+            if (!process.isAlive) {
+                throw GradleException("Server exited before it was ready. See ${logFile.absolutePath}")
+            }
+            val logText = readIfExists(logFile)
+            if (logText.contains("FAILED TO BIND TO PORT")) {
+                throw GradleException("Server failed to bind its port. See ${logFile.absolutePath}")
+            }
+            if (logText.contains("Done (")) {
+                readyAt = System.nanoTime()
+                break
+            }
+            Thread.sleep(400)
+        }
+        if (readyAt == 0L) {
+            throw GradleException("Server did not report ready within 180s. See ${logFile.absolutePath}")
+        }
+        if (waitForBench) {
+            val deadline = readyAt + TimeUnit.SECONDS.toNanos((benchWarmupSeconds + benchMeasureSeconds + 60).toLong())
+            var closed = false
+            while (System.nanoTime() < deadline) {
+                if (!process.isAlive) {
+                    throw GradleException("Server exited before the benchmark window closed. See ${logFile.absolutePath}")
+                }
+                if (readIfExists(logFile).contains("GABBRO_BENCH ")) {
+                    closed = true
+                    break
+                }
+                Thread.sleep(400)
+            }
+            if (!closed) {
+                throw GradleException("Benchmark window did not close. See ${logFile.absolutePath}")
+            }
+        } else {
+            val holdMillis = TimeUnit.SECONDS.toMillis(idleSeconds.toLong())
+            val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - readyAt)
+            if (holdMillis > elapsed) {
+                Thread.sleep(holdMillis - elapsed)
+            }
+        }
+        val stopSent = System.nanoTime()
+        process.outputStream.bufferedWriter().use { writer ->
+            writer.write("stop")
+            writer.newLine()
+            writer.flush()
+        }
+        if (!process.waitFor(120, TimeUnit.SECONDS)) {
+            throw GradleException("Server did not exit within 120s after stop. See ${logFile.absolutePath}")
+        }
+        val readyMs = TimeUnit.NANOSECONDS.toMillis(readyAt - started)
+        val shutdownMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stopSent)
+        return Triple(process.exitValue(), readyMs, shutdownMs)
+    } catch (interrupted: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw GradleException("Benchmark run was interrupted. See ${logFile.absolutePath}", interrupted)
+    } finally {
+        destroyServer(process)
+    }
+}
+
+fun logField(line: String, key: String): String {
+    val match = Regex("""(?:^|\s)${Regex.escape(key)}=(\S+)""").find(line)
+        ?: throw GradleException("Benchmark line is missing $key: $line")
+    return match.groupValues[1]
+}
+
+tasks.register("benchmark") {
+    group = "gabbro"
+    description = "Runs the idle baseline for the original server, plain Babric, and instrumented Gabbro."
+    dependsOn(verifyBabric, gabbroJar, "compileHarnessJava")
+    doLast {
+        val scenarios = when (benchScenario) {
+            "warm", "cold" -> listOf(benchScenario)
+            "both" -> listOf("cold", "warm")
+            else -> throw GradleException("gabbro.bench.scenario must be warm, cold, or both")
+        }
+        if (benchRuns < 1 || benchWarmupSeconds < 0 || benchMeasureSeconds < 1) {
+            throw GradleException("Benchmark warmup, measure, and run count are invalid")
+        }
+        val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+        val versionLine = providers.exec {
+            commandLine(javaExecutable.absolutePath, "-version")
+            isIgnoreExitValue = true
+        }.standardError.asText.get().lineSequence().firstOrNull().orEmpty()
+        val prepared = layout.projectDirectory.dir("run/benchmarks/prepared-world").asFile
+        if (scenarios.contains("warm") && !prepared.resolve("baseline/level.dat").isFile) {
+            if (prepared.exists()) {
+                prepared.deleteRecursively()
+            }
+            prepared.mkdirs()
+            writeBenchmarkProperties(prepared, "35580")
+            val prepareLog = prepared.resolve("logs/latest.log")
+            logger.lifecycle("Preparing the shared warm world with seed gabbro-m2")
+            runMeasuredServer(
+                prepared,
+                benchmarkJvmPrefix(javaExecutable, false) + listOf(
+                    "-jar",
+                    upstreamJar.asFile.absolutePath,
+                    "--nogui",
+                    "--offline",
+                    "--world",
+                    "baseline",
+                    "--port",
+                    "35580",
+                ),
+                prepareLog,
+                prepared.resolve("logs/stdout.log"),
+                prepared.resolve("logs/stderr.log"),
+                false,
+                8,
+            )
+            if (!prepared.resolve("baseline/level.dat").isFile) {
+                throw GradleException("Prepared world is missing level.dat")
+            }
+        }
+        val resultsDir = layout.projectDirectory.dir("run/benchmarks/results").asFile
+        resultsDir.mkdirs()
+        val summary = StringBuilder("config\tscenario\trun\treadyMs\tshutdownMs\tdoneNs\tgcPauses\tgcPauseMs\tgcMaxPauseMs\telapsedMs\tcount\tmeanMspt\tp50\tp95\tp99\tmax\ttps\tmeanIntervalMs\tintervalMinusMeanMs\tjfr\n")
+        val configs = listOf(
+            Triple("original", "35581", false),
+            Triple("babric", "35582", false),
+            Triple("gabbro", "35583", true),
+        )
+        for (scenario in scenarios) {
+            for ((name, port, instrumented) in configs) {
+                for (run in 1..benchRuns) {
+                    val workDir = layout.projectDirectory.dir("run/benchmarks/$name/$scenario/$run").asFile
+                    if (workDir.exists()) {
+                        workDir.deleteRecursively()
+                    }
+                    workDir.mkdirs()
+                    if (name != "original") {
+                        extractRuntime(babricZip.asFile, workDir)
+                        upstreamJar.asFile.copyTo(workDir.resolve("server.jar"), overwrite = true)
+                        val mods = workDir.resolve("mods")
+                        mods.mkdirs()
+                        if (instrumented) {
+                            gabbroJar.get().archiveFile.get().asFile.copyTo(mods.resolve("gabbro.jar"), overwrite = true)
+                        }
+                    }
+                    writeBenchmarkProperties(workDir, port)
+                    if (scenario == "warm") {
+                        copyWorld(prepared.resolve("baseline"), workDir.resolve("baseline"))
+                    }
+                    val command = benchmarkJvmPrefix(javaExecutable, instrumented) + if (name == "original") {
+                        listOf("-jar", upstreamJar.asFile.absolutePath, "--nogui", "--offline", "--world", "baseline", "--port", port)
+                    } else {
+                        listOf("-jar", "fabric-server-launch.jar", "nogui", "--offline", "--world", "baseline", "--port", port)
+                    }
+                    val logFile = workDir.resolve("logs/latest.log")
+                    logger.lifecycle("Benchmark $name $scenario run $run on 127.0.0.1:$port")
+                    val (exitCode, readyMs, shutdownMs) = try {
+                        runMeasuredServer(
+                            workDir,
+                            command,
+                            logFile,
+                            workDir.resolve("logs/stdout.log"),
+                            workDir.resolve("logs/stderr.log"),
+                            instrumented,
+                            benchWarmupSeconds + benchMeasureSeconds,
+                        )
+                    } catch (failure: RuntimeException) {
+                        throw explain(logFile, readIfExists(logFile), failure)
+                    }
+                    val logText = readIfExists(logFile)
+                    try {
+                        withRunChecks { checks ->
+                            val method = if (instrumented) "requireGabbroRun" else if (name == "babric") "requirePlainBabric" else "requireRun"
+                            if (instrumented) {
+                                call(checks, method, exitCode.toString(), logText, "127.0.0.1", port, version.toString(), "8.0.1")
+                            } else {
+                                call(checks, method, exitCode.toString(), logText, "127.0.0.1", port)
+                            }
+                        }
+                    } catch (failure: RuntimeException) {
+                        throw explain(logFile, logText, failure)
+                    }
+                    val doneNs = Regex("""Done \((\d+)ns\)""").find(logText)?.groupValues?.get(1) ?: "n/a"
+                    val readySeconds = readyMs / 1000.0
+                    val gcText = readIfExists(workDir.resolve("gc.log"))
+                    val gcReport = callHarness(
+                        "org.gabbromc.gabbro.harness.GcLogSummary",
+                        "report",
+                        gcText,
+                        (readySeconds + benchWarmupSeconds).toString(),
+                        (readySeconds + benchWarmupSeconds + benchMeasureSeconds).toString(),
+                    ).split(" ")
+                    val gcPauses = gcReport[0]
+                    val gcPauseMs = gcReport[1]
+                    val gcMaxPauseMs = gcReport[2]
+                    var elapsed = "n/a"
+                    var count = "n/a"
+                    var mean = "n/a"
+                    var p50 = "n/a"
+                    var p95 = "n/a"
+                    var p99 = "n/a"
+                    var max = "n/a"
+                    var tps = "n/a"
+                    var interval = "n/a"
+                    var outside = "n/a"
+                    if (instrumented) {
+                        val benchAt = logText.lastIndexOf("GABBRO_BENCH ")
+                        val shutdownAt = logText.lastIndexOf("GABBRO_SHUTDOWN_BEGIN")
+                        if (benchAt < 0 || shutdownAt < benchAt) {
+                            throw explain(logFile, logText, GradleException("The benchmark window did not close before shutdown"))
+                        }
+                        val benchLine = logText.substring(benchAt).lineSequence().first()
+                        elapsed = logField(benchLine, "elapsedMs")
+                        count = logField(benchLine, "count")
+                        mean = logField(benchLine, "meanMspt")
+                        p50 = logField(benchLine, "p50")
+                        p95 = logField(benchLine, "p95")
+                        p99 = logField(benchLine, "p99")
+                        max = logField(benchLine, "max")
+                        tps = logField(benchLine, "tps")
+                        interval = logField(benchLine, "meanIntervalMs")
+                        outside = logField(benchLine, "intervalMinusMeanMs")
+                    }
+                    val result = resultsDir.resolve("$name-$scenario-$run.properties")
+                    result.writeText(
+                        """
+                        config=$name
+                        scenario=$scenario
+                        run=$run
+                        java=$versionLine
+                        heap=-Xms1G -Xmx1G
+                        gc=G1
+                        seed=gabbro-m2
+                        viewDistance=10
+                        difficulty=2
+                        warmupSeconds=$benchWarmupSeconds
+                        measureSeconds=$benchMeasureSeconds
+                        jfr=$benchJfr
+                        readyMs=$readyMs
+                        shutdownMs=$shutdownMs
+                        doneNs=$doneNs
+                        gcPauses=$gcPauses
+                        gcPauseMs=$gcPauseMs
+                        gcMaxPauseMs=$gcMaxPauseMs
+                        elapsedMs=$elapsed
+                        count=$count
+                        meanMspt=$mean
+                        p50=$p50
+                        p95=$p95
+                        p99=$p99
+                        max=$max
+                        tps=$tps
+                        meanIntervalMs=$interval
+                        intervalMinusMeanMs=$outside
+                        """.trimIndent() + "\n",
+                    )
+                    summary.append("$name\t$scenario\t$run\t$readyMs\t$shutdownMs\t$doneNs\t$gcPauses\t$gcPauseMs\t$gcMaxPauseMs\t$elapsed\t$count\t$mean\t$p50\t$p95\t$p99\t$max\t$tps\t$interval\t$outside\t$benchJfr\n")
+                    logger.lifecycle("Recorded ${result.absolutePath}")
+                }
+            }
+        }
+        val summaryFile = resultsDir.resolve(if (benchJfr) "summary-jfr.tsv" else "summary.tsv")
+        summaryFile.writeText(summary.toString())
+        logger.lifecycle("Benchmark summary: ${summaryFile.absolutePath}")
+    }
 }
