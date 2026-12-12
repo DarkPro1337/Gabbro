@@ -59,6 +59,10 @@ public final class BenchWindows {
         return automatic;
     }
 
+    public boolean busy() {
+        return active != null;
+    }
+
     public String arm(long warmupSeconds, long measureSeconds) {
         if (automatic) {
             return "GABBRO_BENCH_REJECTED reason=automatic-window";

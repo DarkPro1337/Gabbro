@@ -182,11 +182,11 @@ Profile recordings use the JDK 21 flag:
 -XX:StartFlightRecording=filename=recording.jfr,settings=profile,dumponexit=true,disk=true
 ```
 
-`settings=profile` enables allocation and CPU sampling. That has overhead, so a JFR run is stored separately (`summary-jfr.tsv`) and is not mixed into the baseline table. Recordings stay local. Inspection uses `jfr summary` and `jfr print` from the same JDK. async-profiler is not used.
+`settings=profile` enables allocation and CPU sampling. That has overhead, so a JFR run is stored separately (`summary-jfr.tsv`) and is not mixed into the baseline table. Recordings stay local. Inspection uses `jfr summary` and `jfr print` from the same JDK. async-profiler is not used. The connected-player session below does not use this launch flag. It starts a recording from the console after warmup.
 
 ## Manual connected-player session
 
-`gabbro.bench.windows` sends a fixed schedule and then stops the server. It is not the session used while a person is connected. `profileSession` starts one Gabbro JVM with the benchmark heap, GC log, and loopback world. It does not pass `gabbro.bench.measureSeconds`, so no window is armed at startup, and it does not start JFR. The maintainer types each window on that server's console and starts each recording with `jcmd` after the window opens. Java 21 remains the runtime for this session. Do not point `gabbro.server.java` at Java 17 for it.
+`gabbro.bench.windows` sends a fixed schedule and then stops the server. It is not the session used while a person is connected. `profileSession` starts one Gabbro JVM with the benchmark heap, GC log, and loopback world. It does not pass `gabbro.bench.measureSeconds`, and it does not pass `-XX:StartFlightRecording`. Java 21 remains the runtime for this session. Do not point `gabbro.server.java` at Java 17 for it.
 
 Start it from the repository in its own terminal, and leave that terminal open:
 
@@ -196,34 +196,31 @@ Start it from the repository in its own terminal, and leave that terminal open:
 
 The task prints `GABBRO_PROFILE pid=<pid> address=127.0.0.1 directory=<session>`. The dedicated-server port is 35583. Connect an unmodified BTA 8.0.1 client to `127.0.0.1:35583`. The world is a disposable copy of the warm benchmark fixture. Walking away from that spawn is what generates new chunks.
 
-In the server console, for each workload, arm one window and leave the client doing only that workload until the window closes:
+In that same server console, one command arms the window, starts a JDK `profile` recording when warmup ends, and writes the evidence when the window closes. A second terminal, `jcmd`, and the server PID are not required. The recording is created with `jdk.jfr.Recording` inside the server process. Ordinary launches and formal benchmarks do not create one.
 
 ```text
-gabbro-bench window 10 60
+profile connected-idle 10 120
+profile existing-chunks 10 120
+profile new-chunks 10 120
+profile status
 ```
 
-When the log shows `GABBRO_BENCH_OPEN` for that window, start a recording from another terminal. Use the JDK 21 `jcmd` beside the server runtime. A relative `filename` is created in the server's working directory, which is the directory printed by `GABBRO_PROFILE`, next to `logs/latest.log` and `gc.log`:
+`10` is warmup seconds and `120` is measurement seconds. Warmup starts on the next tick after the recording has been prepared. The JFR recording starts at the end of warmup, on a background thread, and stops after the measurement window closes. Startup, the warmup ticks, and shutdown are outside that recording. The log reports `startDiscrepancyMs` and `stopDiscrepancyMs`, which are the differences between the tick window and the recording. Progress lines are about five seconds apart. The server stays up after `GABBRO_PROFILE_COMPLETED`.
 
-```text
-"C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\jcmd.exe" <pid> JFR.start name=connected-idle settings=profile filename=connected-idle.jfr
-```
+A workload name is a lowercase letter, then lowercase letters, digits, or hyphens. Names that would be a path, a Windows device name, or `status` are rejected. Repeating a name writes `profiles/<workload>/1`, then `profiles/<workload>/2`, and so on, under the printed session directory. Each directory holds `recording.jfr`, `metrics.properties`, `gc.properties`, and `workload.properties`. `status=completed` is written only after the window closed and the recording file is non-empty. A `stop` during an open window writes `status=incomplete`. The session `manifest.properties` and `logs/latest.log` stay beside that tree.
 
-Stop that recording when `GABBRO_BENCH` closes the window, and before `stop`:
+`gc.properties` uses `RuntimeMXBean` uptime at the tick-window boundaries. That is the GC log clock. It is not the JFR interval. The discrepancy fields are the difference.
 
-```text
-"C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\jcmd.exe" <pid> JFR.stop name=connected-idle
-```
-
-Use a different `name` and `filename` for each workload: `connected-idle`, `existing-chunks`, and `new-chunks`. The bench lines in `logs/latest.log` are the MSPT record. This task does not write a `result.properties` row for those windows, because it does not observe their open and close times.
+`profile` and `gabbro-bench` lines are taken from the dedicated-server console queue before the game command parser runs. Connected players do not submit that queue. A second profile, or a `gabbro-bench window`, is rejected while one profile is active. Formal runs still reject console windows because their automatic window is already armed.
 
 Suggested order, all on the same server and the same disposable world:
 
 1. Connect the unmodified client. Confirm the client reaches the world. No Gabbro mod belongs on the client.
-2. Stand still. Arm `connected-idle`, start its recording after `GABBRO_BENCH_OPEN`, and stop the recording when the window closes.
-3. Walk through chunks that are already generated. Repeat the window and use `existing-chunks`.
-4. Walk into terrain that has not been generated. Repeat the window and use `new-chunks`.
-5. Send chat and place a block during one of the windows, or in a short extra `gabbro-bench window 0 15` if those actions should not be mixed into the three workloads.
-6. Note the placed block's coordinates. Disconnect, then type `stop` in the server console. After the process exits, the world remains at `<session>\baseline`. Do not start `profileSession` again to look for the block: that task copies a fresh fixture. From the printed directory, start the same runtime on the saved world and reconnect:
+2. Stand still and run `profile connected-idle 10 120`. Wait for `GABBRO_PROFILE_COMPLETED`.
+3. Walk through chunks that are already generated and run `profile existing-chunks 10 120`.
+4. Walk into terrain that has not been generated and run `profile new-chunks 10 120`.
+5. Send chat and place a block during one of those windows, or with `profile chat-and-blocks 0 15` when that activity should be its own recording. Note the coordinates.
+6. Disconnect, then type `stop` in the server console. After the process exits, the world remains at `<session>\baseline`. A new `profileSession` copies a fresh fixture, so the saved block is in this session's `baseline` only. From the printed directory, start the same runtime on that world and reconnect:
 
 ```bat
 "C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\java.exe" -Xms1G -Xmx1G -jar fabric-server-launch.jar nogui --offline --world baseline --port 35583
@@ -232,6 +229,8 @@ Suggested order, all on the same server and the same disposable world:
 Connect to `127.0.0.1:35583` and confirm the block is still there, then type `stop`.
 
 Do not run `benchmark` or `smokeTest` while this server is up.
+
+A disposable tooling check, with no connected player, is `.\gradlew.bat profileSession --console=plain "-Pgabbro.bench.profileProbe=true"`. It sends `profile diagnostic 1 5`, waits for `GABBRO_PROFILE_COMPLETED`, and then stops. That recording is not a connected-player result.
 
 ## What this workload cannot answer
 

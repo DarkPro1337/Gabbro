@@ -13,6 +13,8 @@ class BenchCommandsTest {
     void onlyTheBenchCommandIsClaimed() {
         assertTrue(BenchCommands.matches("gabbro-bench window 5 15"));
         assertTrue(BenchCommands.matches("  /gabbro-bench status"));
+        assertTrue(BenchCommands.matches("profile connected-idle 10 120"));
+        assertTrue(BenchCommands.matches("/gabbro-bench profile status"));
         assertFalse(BenchCommands.matches("stop"));
         assertFalse(BenchCommands.matches("gabbro"));
         assertFalse(BenchCommands.matches(null));

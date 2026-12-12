@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -59,6 +60,9 @@ public final class BenchmarkDriver {
             "--windows-supplied",
             "--manual-raw",
             "--manual-supplied");
+    private static final Set<String> OPTIONAL = Set.of(
+            "--profile-probe-raw",
+            "--profile-probe-supplied");
 
     private BenchmarkDriver() {
     }
@@ -130,7 +134,7 @@ public final class BenchmarkDriver {
             values.put(name, args[index + 1] == null ? "" : args[index + 1]);
         }
         for (String name : values.keySet()) {
-            if (!ARGUMENTS.contains(name)) {
+            if (!ARGUMENTS.contains(name) && !OPTIONAL.contains(name)) {
                 throw new IllegalArgumentException("Unexpected benchmark argument " + name);
             }
         }
@@ -186,6 +190,7 @@ public final class BenchmarkDriver {
         final String windowsSupplied;
         final String manualRaw;
         final String manualSupplied;
+        final boolean profileProbe;
 
         private Options(Map<String, String> arguments) {
             projectDir = Path.of(required(arguments, "--project-dir")).toAbsolutePath().normalize();
@@ -211,6 +216,7 @@ public final class BenchmarkDriver {
             windowsSupplied = presence(arguments, "--windows-supplied");
             manualRaw = arguments.get("--manual-raw");
             manualSupplied = presence(arguments, "--manual-supplied");
+            profileProbe = "true".equals(arguments.get("--profile-probe-raw"));
         }
 
         static Options from(Map<String, String> arguments) {
@@ -429,11 +435,18 @@ public final class BenchmarkDriver {
             }
             long setupMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - setupStart);
             boolean automaticWindow = "gabbro".equals(config) && !settings.interactive() && !settings.manual();
-            List<String> command = command(config, serverPort, automaticWindow);
+            Path profileDirectory = settings.manual() ? workDir.resolve("profiles") : null;
+            List<String> command = command(config, serverPort, automaticWindow, profileDirectory);
             log("Benchmark " + config + " " + scenario + " run " + run + " on " + HOST + ":" + serverPort);
             ServerLaunch.Observation observation;
             try {
-                if (settings.manual()) {
+                if (options.profileProbe) {
+                    if (!settings.manual()) {
+                        throw new IllegalStateException("profile probe requires a manual session");
+                    }
+                    observation = ServerLaunch.runProfileProbe(workDir, command);
+                    log("Profile evidence " + profileDirectory);
+                } else if (settings.manual()) {
                     observation = ServerLaunch.runManual(workDir, command);
                 } else if (settings.interactive()) {
                     observation = ServerLaunch.runInteractive(workDir, command, settings.windowList);
@@ -605,13 +618,17 @@ public final class BenchmarkDriver {
             result.effectiveTps = BenchmarkFiles.field(line, "effectiveTps");
         }
 
-        private List<String> command(String config, String serverPort, boolean automaticWindow) {
+        private List<String> command(String config, String serverPort, boolean automaticWindow, Path profileDirectory) {
             List<String> command = JvmFlags.prefix(
                     options.javaExecutable,
                     automaticWindow,
                     settings.warmupSeconds,
                     settings.measureSeconds,
                     settings.jfr);
+            if (profileDirectory != null) {
+                command.add("-D" + org.gabbromc.gabbro.ProfileSession.DIRECTORY_PROPERTY + "="
+                        + profileDirectory.toAbsolutePath());
+            }
             if ("original".equals(config)) {
                 command.add("-jar");
                 command.add(options.upstreamJar.toString());

@@ -124,7 +124,7 @@ public final class SessionManifest {
                 throw new IllegalArgumentException("a manual session uses one JVM");
             }
             if (!jfr.equals("false")) {
-                throw new IllegalArgumentException("a manual session starts JFR with jcmd");
+                throw new IllegalArgumentException("a manual session does not start a launch-time recording");
             }
         } else {
             throw new IllegalArgumentException("session mode must be formal, interactive, or manual");

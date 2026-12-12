@@ -105,6 +105,8 @@ tasks.named<Jar>("jar") {
         include("org/gabbromc/gabbro/DurationLimits.class")
         include("org/gabbromc/gabbro/BenchWindows.class")
         include("org/gabbromc/gabbro/BenchCommands.class")
+        include("org/gabbromc/gabbro/*.class")
+        include("org/gabbromc/gabbro/harness/GcLogSummary.class")
     }
 }
 
@@ -727,6 +729,13 @@ tasks.register("smokeTest") {
     dependsOn("runOriginalServer", "runBabricServer", "runGabbroServer")
 }
 
+fun profileProbeArguments(): List<String> {
+    if (findProperty("gabbro.bench.profileProbe") != "true") {
+        return emptyList()
+    }
+    return listOf("--profile-probe-raw", "true", "--profile-probe-supplied", "yes")
+}
+
 fun suppliedProperty(name: String): Pair<String, String> {
     val value = findProperty(name) ?: return "0" to "no"
     if (value !is String) {
@@ -806,7 +815,7 @@ tasks.register<JavaExec>("profileSession") {
                 "--configs-raw", "gabbro", "--configs-supplied", "yes",
                 "--windows-raw", "0", "--windows-supplied", "no",
                 "--manual-raw", "true", "--manual-supplied", "yes",
-            )
+            ) + profileProbeArguments()
         }
     })
 }

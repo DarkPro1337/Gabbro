@@ -8,12 +8,20 @@ package org.gabbromc.gabbro;
  */
 public final class GabbroBenchmark {
     private static final BenchWindows WINDOWS = BenchWindows.fromSystemProperties();
+    private static final ProfileSession PROFILES = ProfileSession.fromSystemProperty(GabbroServer.LOGGER::info);
 
     private GabbroBenchmark() {
     }
 
     public static void onBegin(long now) {
-        if (WINDOWS.onBegin(now) == 0) {
+        if (PROFILES.isEnabled()) {
+            PROFILES.beforeTick(WINDOWS);
+        }
+        int messages = WINDOWS.onBegin(now);
+        if (PROFILES.isEnabled()) {
+            PROFILES.afterTick(WINDOWS, now, messages);
+        }
+        if (messages == 0) {
             return;
         }
         String open = WINDOWS.openMessage();
@@ -30,7 +38,18 @@ public final class GabbroBenchmark {
         WINDOWS.onEnd(now);
     }
 
+    public static void onShutdown() {
+        PROFILES.shutdown();
+    }
+
     public static String handleCommand(String command) {
+        String normalized = BenchCommands.normalize(command);
+        if (ProfileCommands.matches(normalized)) {
+            return PROFILES.submit(WINDOWS, normalized);
+        }
+        if (PROFILES.blocksBenchCommands()) {
+            return "GABBRO_BENCH_REJECTED reason=profile-active";
+        }
         return BenchCommands.apply(WINDOWS, command);
     }
 }

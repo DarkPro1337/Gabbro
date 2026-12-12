@@ -25,7 +25,7 @@ abstract class MinecraftServerMixin {
     private final String[] claimedCommands = new String[CLAIM_LIMIT];
 
     /**
-     * Claims every queued {@code gabbro-bench} line before the game command parser runs.
+     * Claims every queued {@code gabbro-bench} or {@code profile} line before the game command parser runs.
      * Stdin and the dedicated-server GUI are the only producers of this queue, so a connected
      * player cannot arm or reject a window. Handling stays on the server thread, which also
      * owns {@code doTick()} measurement state.

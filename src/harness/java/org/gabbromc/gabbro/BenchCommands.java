@@ -36,7 +36,10 @@ public final class BenchCommands {
 
     public static boolean matches(String command) {
         String trimmed = normalize(command);
-        return trimmed.equals("gabbro-bench") || trimmed.startsWith("gabbro-bench ");
+        return trimmed.equals("gabbro-bench")
+                || trimmed.startsWith("gabbro-bench ")
+                || trimmed.equals("profile")
+                || trimmed.startsWith("profile ");
     }
 
     public static String apply(BenchWindows windows, String command) {
@@ -67,7 +70,7 @@ public final class BenchCommands {
         return windows.arm(warmupSeconds, measureSeconds);
     }
 
-    private static String normalize(String command) {
+    public static String normalize(String command) {
         if (command == null) {
             return "";
         }

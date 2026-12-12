@@ -73,6 +73,7 @@ final class ServerLaunch {
                 case SETTLE -> List.of(settleSpan(process, logFile, startedAt, readyAt, measureSeconds));
                 case GABBRO -> List.of(gabbroSpan(process, logFile, startedAt, readyAt, warmupSeconds, measureSeconds));
                 case INTERACTIVE -> interactiveSpans(process, stdin, logFile, windows, startedAt);
+                case PROFILE_PROBE -> profileProbe(process, stdin, logFile);
             };
             long stopSent = System.nanoTime();
             writeLine(stdin, "stop");
@@ -94,6 +95,10 @@ final class ServerLaunch {
                 active = null;
             }
         }
+    }
+
+    static Observation runProfileProbe(Path workDir, List<String> command) throws InterruptedException {
+        return run(workDir, command, Kind.PROFILE_PROBE, 0, 0, List.of());
     }
 
     static Observation runManual(Path workDir, List<String> command) throws InterruptedException {
@@ -192,6 +197,29 @@ final class ServerLaunch {
         long closeAt = System.nanoTime();
         long measurementMs = millis(closeAt - measurementStart);
         return new Span(1, warmupMs, measurementMs, millis(openAt - startedAt), millis(closeAt - startedAt));
+    }
+
+    private static List<Span> profileProbe(
+            Process process,
+            BufferedWriter stdin,
+            Path logFile) throws InterruptedException, IOException {
+        long commandAt = System.nanoTime();
+        writeLine(stdin, "profile diagnostic 1 5");
+        long limit = TimeUnit.SECONDS.toNanos(90);
+        awaitMarker(
+                process,
+                logFile,
+                commandAt,
+                limit,
+                text -> {
+                    if (text.contains("GABBRO_PROFILE_FAILED") || text.contains("GABBRO_PROFILE_INCOMPLETE")) {
+                        throw failed(logFile, "Profile probe did not complete");
+                    }
+                    return text.contains("GABBRO_PROFILE_COMPLETED ");
+                },
+                "Server exited before the profile probe finished",
+                "Profile probe did not finish");
+        return List.of();
     }
 
     private static List<Span> interactiveSpans(
@@ -394,7 +422,8 @@ final class ServerLaunch {
         PLAIN,
         GABBRO,
         INTERACTIVE,
-        SETTLE
+        SETTLE,
+        PROFILE_PROBE
     }
 
     static final class Span {
