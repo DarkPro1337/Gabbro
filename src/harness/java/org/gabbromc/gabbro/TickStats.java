@@ -81,6 +81,14 @@ public final class TickStats {
         }
     }
 
+    public long intervalCount() {
+        return intervalCount;
+    }
+
+    public long intervalSumNanos() {
+        return intervalSumNanos;
+    }
+
     public Snapshot snapshot() {
         double meanMspt = count == 0 ? Double.NaN : sumNanos / (double) count / 1_000_000.0;
         double maxMspt = count == 0 ? Double.NaN : maxNanos / 1_000_000.0;

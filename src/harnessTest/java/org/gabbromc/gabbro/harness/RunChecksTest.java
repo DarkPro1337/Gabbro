@@ -128,6 +128,7 @@ class RunChecksTest {
         assertTrue(server.contains("SUPPORTED_BTA_VERSION = \"8.0.1\""));
         assertEquals(4, count(mixin, "require = 1"));
         assertEquals(4, count(mixin, "expect = 1"));
+        assertEquals(4, count(mixin, "allow = 1"));
     }
 
     private static int count(String text, String token) {

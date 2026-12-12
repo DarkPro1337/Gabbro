@@ -2,7 +2,7 @@
 
 Server-side development foundation for Better than Adventure! 8.0.1. Gabbro is an unofficial project. It is not affiliated with the BTA team or Mojang.
 
-This tree is milestone M1.1. M0 and M1 remain in place: upstream checks, a server-only Babric mod, and tick instrumentation. M1.1 hardens artifact checks, shutdown verification, and the meaning of the lifecycle and tick logs. There is no plugin API and no performance patch.
+This tree is milestone M2.0. M0, M1, and M1.1 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, and stricter startup checks. M2.0 adds an idle benchmark harness and a preliminary baseline. There is no plugin API and no performance patch.
 
 The Maven group `org.gabbromc` and the version `0.0.1-SNAPSHOT` are local build coordinates. Nothing is published from this repository. License, name, and the namespace are unresolved, so this tree has no license file and is not a release.
 
@@ -13,11 +13,11 @@ The loader decision is recorded in [docs/adr/0001-loader-integration.md](docs/ad
 - The supplied server JAR at `upstream/jars/bta.v8.0.1.server.jar`. The build does not download it. `upstream.lock` records size `32396643` and SHA-256 `8a148b80ee71f54c328a5a0b9d4859ed6ff5310d3317405a14e74357da940106`.
 - The Babric server zip at `upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip`. The build does not download it. `babric.lock` records size `37176665` and SHA-256 `91b2d1a06d4f35fa8ae5bfeedbcd12147dd28e4879abb15c684bd3e4be7224d1`. Provenance: [bta-fabric-instance-repo v8.0.1](https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/tag/v8.0.1).
 - A JDK that can run Gradle 9.9.4. The wrapper runs on the installed Temurin 25.
-- Temurin 21 for the server tasks. Gradle selects it with the Java 21 toolchain. Override it with `-Pgabbro.server.java=` or `GABBRO_SERVER_JAVA`. The override must be Java 17 or newer. JDK 17 is not installed here, so a Java 17 server run is untested. Gabbro class files are Java 17 bytecode (`javac --release 17`).
+- Temurin 21 for the server tasks. Gradle selects it with the Java 21 toolchain. Override it with `-Pgabbro.server.java=` or `GABBRO_SERVER_JAVA`. The override must be Java 17 or newer. JDK 17 is installed. A Java 17 server run has not been executed. Gabbro class files are Java 17 bytecode (`javac --release 17`).
 
 `upstream/`, `run/`, and build outputs are gitignored. Worlds under `run/` are disposable.
 
-On a POSIX checkout, `gradlew` must be executable. `.gitattributes` marks it as LF text. This repository has no commits yet, so the executable bit is not stored. The CI workflow runs `chmod +x gradlew`.
+On a POSIX checkout, `gradlew` is tracked as executable. `.gitattributes` marks it as LF text. The CI workflow also runs `chmod +x gradlew`.
 
 ## Version string and JAR hash
 
@@ -41,7 +41,7 @@ A repackaged JAR that still reports `8.0.1` passes the mod metadata and fails th
 
 Bytecode of `MinecraftServer.run()` logs `Caught throwable in shutdown sequence!` when `stopServer()` throws, then executes `System.exit(0)`. The same exit runs after the `Unexpected exception` path. Exit code 0 is not evidence of a successful save. `stopServer()` logs `Stopping server`, then `saveServerWorld()` logs `Saving chunks`, then it closes worlds and returns. `Saving chunks` can appear before a failure in that close loop.
 
-`doTick()V` and `stopServer()V` each have one `return` instruction. Each injection sets `require = 1` and `expect = 1`. The mixin config is `required: true` with `defaultRequire` 1. `main` starts the game on a new thread named `Server thread`. The Fabric entrypoint runs earlier, on the launcher thread. The first `doTick()` records the game thread. Later ticks and `stopServer()` must use that same thread. A mismatch logs `GABBRO_THREAD_MISMATCH` once, and the smoke check rejects that line.
+`doTick()V` and `stopServer()V` each have one `return` instruction. Each injection sets `require = 1`, `expect = 1`, and `allow = 1`. The mixin config is `required: true` with `defaultRequire` 1. `main` starts the game on a new thread named `Server thread`. The Fabric entrypoint runs earlier, on the launcher thread. The first `doTick()` records the game thread. Later ticks and `stopServer()` must use that same thread. A mismatch logs `GABBRO_THREAD_MISMATCH` once and skips tick recording. It does not throw. The smoke check still rejects that line.
 
 ## Tick measurement
 
@@ -61,7 +61,9 @@ MSPT is the time from entry of `doTick()` to a normal return. It excludes the se
 
 An entry interval is stored only when another `doTick()` begins. The last completed tick is in the duration mean and maximum, and in no interval. A second `begin` before `end` drops the open duration and still records the interval. `end` without an open tick records nothing. A zero interval sum is non-finite and is logged as `tps=n/a`. The formulas were not changed to force the smoke numbers toward 20 TPS or a small MSPT.
 
-The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. The durations sum to 6649.638 ms. Removing the maximum leaves 1150.171 ms across the other 100 ticks. One hundred entry intervals at 20.012 TPS sum to about 4997 ms, which is less than the 5499 ms maximum. That maximum cannot lie inside a recorded interval, so it is the final `doTick()`. The stop command is parsed inside `doTick()`, and the loop then exits. This explains that log. It is not a performance result.
+The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. The durations sum to 6649.638 ms. Removing the maximum leaves 1150.171 ms across the other 100 ticks. One hundred entry intervals at 20.012 TPS sum to about 4997 ms, which is less than the 5499 ms maximum. That maximum cannot lie inside a recorded interval, so it is the final `doTick()`. That tick parses the stop command, and the loop then exits. It is a shutdown tick, not a startup tick. This explains that log. It is not a performance result.
+
+`benchmark` is separate from `smokeTest`. It records an idle window that starts after warmup and closes before `stop`. Lifetime `GABBRO_TICK_STATS` still include startup and that final stop tick. The method and the three configurations are described in `docs/benchmarks/methodology.md`.
 
 ## Check and test
 
@@ -83,7 +85,7 @@ The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. 
 | `runBabricServer` | `run/babric-server` | `35571` | Cold. The directory is recreated from the zip |
 | `runGabbroServer` | `run/gabbro-server` | `35572` | Cycle 1 cold. Cycle 2 warm on that world |
 
-Gabbro's generated `server.properties` sets `autosaveInterval=0`. Bytecode of `World.tick()` skips the periodic save when that interval times 20 is 0. The `stop` command still saves every world and then `stopServer()` saves again, so `level.dat_old` after a stop is that command's save, not the previous run's file. Cycle 2 instead must keep at least one `.mcr` region from cycle 1 byte-for-byte, and its log must contain `Preparing level "baseline"`.
+Gabbro's generated `server.properties` sets `autosaveInterval=0`. Bytecode of `World.tick()` skips the periodic save when that interval times 20 is 0. The `stop` command still saves every world and then `stopServer()` saves again, so `level.dat_old` after a stop is that command's save, not the previous run's file. Cycle 2 checks that the log contains `Preparing level "baseline"` and that at least one `.mcr` file is byte-for-byte unchanged. An unchanged region hash only shows that some cycle 1 bytes were still on disk. It does not prove that the world loaded correctly or that every chunk persisted.
 
 The Babric distribution's Log4j config refers to GUI appenders. A `nogui` launch logs `CLASS_NOT_FOUND` for `Queue` and missing `ServerGuiConsole` / `IngameConsole` appenders. Those lines are ignored. `Unexpected exception`, `Caught throwable in shutdown sequence!`, dimension tick failures, and `Failed to save level data to disk!` fail the run. `Unexpected exception while parsing console command` does not.
 
@@ -117,7 +119,7 @@ The same layout by hand, from a directory that contains `fabric-server-launch.ja
 
 ## Manual client check
 
-This has not been run. No BTA client was downloaded.
+This has not been run. A Prism Launcher instance named Better than Adventure! reports BTA `v8.0.1` on Minecraft `b1.7.3`. This session did not drive that client, so connection, chat, movement, and chunk reception are still unchecked.
 
 1. Start Gabbro with `--offline`, `server-ip=127.0.0.1`, and a chosen port. Do not put Gabbro on a client.
 2. Launch an unmodified BTA 8.0.1 client. Do not use a Fabric/Babric client instance for this check.
@@ -132,11 +134,13 @@ This has not been run. No BTA client was downloaded.
 - Original server, warm world, port 35565: `Done (4479706600ns)`.
 - Babric, cold, empty `mods/`, port 35571: `Done (53901772500ns)`. The log does not mention Gabbro or HalpLibe.
 - Gabbro cycle 1, cold: `GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1`, Mixin compatibility `JAVA_17`, `Done (49284346800ns)`, `GABBRO_SHUTDOWN_BEGIN`, `GABBRO_SHUTDOWN_COMPLETE`, `count=104 meanMspt=64.023 p50=6.403 p95=20.565 p99=24.084 max=5856.868 over50ms=1 tps=20.008 window=104`.
-- Gabbro cycle 2, same world: `Preparing level "baseline"`, `Done (3919382100ns)`, `count=104 meanMspt=24.864 p50=0.850 p95=3.938 p99=62.860 max=2392.681 over50ms=2 tps=20.004 window=104`. At least one cycle 1 region file was unchanged.
+- Gabbro cycle 2, same world: `Preparing level "baseline"`, `Done (3919382100ns)`, `count=104 meanMspt=24.864 p50=0.850 p95=3.938 p99=62.860 max=2392.681 over50ms=2 tps=20.004 window=104`. At least one cycle 1 region file was unchanged. That hash check is a smoke heuristic, not a save-correctness proof.
 
-The large maximums are single ticks during startup of an empty world. They show that the final `doTick()` is inside the duration mean and outside the entry intervals. They are not a performance comparison.
+The large maximums are single ticks. On these smoke runs the maximum is the final `doTick()`, which contains the stop command, and that tick is outside the entry intervals. They are not startup ticks and they are not a performance comparison.
 
-JDK 17 was not installed, so that runtime was not executed. No BTA client was connected.
+JDK 17 is installed. The Java 17 server runtime has not been executed. The local BTA 8.0.1 Prism instance was not driven, so client compatibility is still unchecked.
+
+The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, three Gabbro windows had a mean `doTick()` of 0.305–0.350 ms. That spread is preliminary evidence from those three runs. It is not a regression threshold and it is not a comparison with the original server. No performance patch is included. The measurement contract, including wall-clock closure and session retention, is `docs/benchmarks/methodology.md`.
 
 ## Current limits
 
@@ -145,4 +149,5 @@ JDK 17 was not installed, so that runtime was not executed. No BTA client was co
 - The 15 Java 21 class files in the pinned JAR are under `net.minecraft.datagen`, and no other class in the JAR references that package. That is not a Java 17 runtime test.
 - Decompiled sources under `upstream/decompiled/8.0.1` are a reference. The Vineflower tree has 1,210 `net.minecraft` Java files. The JAR has 1,447 `net.minecraft` class files. Where they disagree, the JAR is authoritative.
 - License, name, and the `org.gabbromc` namespace are unresolved.
-- Empty-world tick lines show that the counter ran. They are not a comparison with the original server.
+- The idle baseline has no connected player, so packet queues and chunk streaming were not measured.
+- Empty-world smoke tick lines still include startup and the stop tick. Use `GABBRO_BENCH` for a measurement window.

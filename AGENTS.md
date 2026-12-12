@@ -5,7 +5,7 @@
 These instructions apply to the entire repository unless a more specific `AGENTS.md` applies. Gabbro is an unofficial, open-source server-side optimization and plugin platform for Better than Adventure! (BTA), inspired by Paper and Lithium. It extends the existing Java server; it is not a rewrite of Minecraft.
 
 - Target upstream: **BTA 8.0.1** only for the initial release.
-- Current milestone: **M1.1 — foundation hardening** of the working M1 loader, lifecycle hooks, and tick instrumentation. M0 and M1 are implemented in this working tree. M2 optimizations have not started.
+- Current milestone: **M2.0 — profiling and a reproducible performance baseline**. M0, M1, and M1.1 are implemented in this working tree. No performance patch is implemented yet.
 - The tested server runtime is Temurin 21, selected with the Gradle Java 21 toolchain. Gabbro class files are Java 17 bytecode. A Java 17 server run has not been executed. An unmodified BTA client has not been connected.
 - Read `docs/architecture/gabbro-project-plan.md` for the engineering proposal, roadmap, and design rationale. The proposal contains hypotheses and planned interfaces, not implemented features. Inspect the actual repository before assuming anything exists.
 - Preserve compatibility with an unmodified BTA client, existing world saves, and original game mechanics. Do not require client-side Gabbro installation.
@@ -69,7 +69,7 @@ Logical boundaries (create modules incrementally when justified):
 
 - API and core must not import or expose `net.minecraft.*` classes. BTA-specific access belongs in the adapter. Core depends on API/SPI; adapters implement SPI. Keep dependency direction explicit and avoid cycles.
 - Do not create empty modules, interfaces, registries, or frameworks solely to match the eventual directory layout. Start with the smallest useful vertical slice.
-- Java with Gradle Kotlin DSL, Gradle Wrapper and version catalog (`gradle/libs.versions.toml`) is the intended stack. Compile against the Java 21 toolchain and emit Java 17 bytecode. The JAR contains both Java 17 and Java 21 class files; the 15 Java 21 classes are unreferenced `net.minecraft.datagen` classes. Temurin 21 is the tested server runtime. JDK 17 is not installed here, so that runtime remains unverified. The JDK running Gradle is not the deployment baseline.
+- Java with Gradle Kotlin DSL, Gradle Wrapper and version catalog (`gradle/libs.versions.toml`) is the intended stack. Compile against the Java 21 toolchain and emit Java 17 bytecode. The JAR contains both Java 17 and Java 21 class files; the 15 Java 21 classes are unreferenced `net.minecraft.datagen` classes. Temurin 21 is the tested server runtime. JDK 17 is installed. A Java 17 server run has not been executed, so that runtime remains unverified. The JDK running Gradle is not the deployment baseline.
 - Pin dependency and tool versions. Prefer the existing JDK and upstream libraries where appropriate; introduce new dependencies only for a demonstrated need. Resolve dependencies from trusted repositories; no unapproved custom repositories or dynamic versions.
 - `org.gabbromc` is a proposed Java/Maven namespace, not proof of domain ownership or permission to publish. Confirm the final namespace with the maintainer before public publishing.
 - Use clear idiomatic Java, explicit ownership, and narrow visibility. Follow the repository's established formatting and naming. Avoid unnecessary reflection, allocations, and abstractions on hot paths; do not sacrifice correctness for speculative micro-optimizations.
@@ -133,7 +133,19 @@ Use JUnit 5 for unit tests and an isolated integration harness for server behavi
 - Release gates: verified upstream/loader/JDK combination, required hooks validated, functional and save tests passed, API compatibility checked where promised, benchmark evidence for performance claims, and artifact/license review. Do not ship upstream binaries or resources. Keep update checks separate from release approval; no automatic publishing.
 - Explicitly report unavailable tools, missing fixtures, skipped checks, test failures and unverified client behavior. A successful compilation is not a successful runtime test.
 
-## 9. Agent workflow and current implementation order
+## 9. Git workflow
+
+- `main` holds accepted milestone snapshots. `dev` is branched from `main` and is the integration branch. Feature branches are branched from `dev`, for example `feature/benchmark-harness`.
+- Do not merge a feature branch into `dev` or `main` unless the maintainer asks.
+- Commits are signed with the existing SSH signing key. Do not skip signing.
+- Do not commit or push upstream binaries, decompiled sources, worlds, raw benchmark results, JFR recordings, or credentials. Those paths stay gitignored.
+- New commits and pull request titles use [Conventional Commits](https://www.conventionalcommits.org/). Issues and pull requests stay in English, as required under Documentation.
+- Pull requests use `.github/PULL_REQUEST_TEMPLATE.md`. Mark a validation line `N/A` when it does not apply, including on a documentation-only change.
+- Associate non-trivial implementation work with one GitHub issue and the matching milestone. Reuse an existing issue, milestone, or label. Do not add status, priority, or milestone labels.
+- A pull request states the validation that actually ran and the known limitations. A performance claim needs reproducible benchmark evidence.
+- Do not mark an issue complete before its acceptance criteria are met. Keep this tracking lightweight: do not create a duplicate issue, milestone, or label, and do not create, merge, close, or publish GitHub resources outside the maintainer's authorized scope.
+
+## 10. Agent workflow and current implementation order
 
 1. Inspect the working tree, existing instructions, build configuration and relevant upstream classes. Preserve unrelated user changes. Never reset/clean the tree, force-push, commit, publish, or change repository settings without authorization.
 2. Identify the active milestone, constraints, and smallest testable increment. For a high-risk change (public API break, licensing, data format, concurrency ownership, new loader/transport or release), explain the trade-offs and obtain maintainer approval before proceeding.

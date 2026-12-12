@@ -105,7 +105,8 @@ public final class RunChecks {
             throw new IllegalStateException("Region retention count is not a number");
         }
         if (retained < 1) {
-            throw new IllegalStateException("Warm start rewrote every region file from the previous cycle");
+            throw new IllegalStateException(
+                    "Warm start kept no unchanged region file. This is a smoke heuristic, not proof of a correct save.");
         }
     }
 
