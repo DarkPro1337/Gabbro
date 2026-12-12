@@ -24,6 +24,10 @@ public final class SessionManifest {
         "runs",
         "scenario",
         "jfr",
+        "configs",
+        "mode",
+        "windows",
+        "fixtureSetupMs",
         "seed",
         "viewDistance",
         "difficulty",
@@ -68,9 +72,6 @@ public final class SessionManifest {
         }
         requireSha(properties.getProperty("upstreamSha256"), "upstreamSha256");
         requireSha(properties.getProperty("babricSha256"), "babricSha256");
-        DurationLimits.parseSeconds(properties.getProperty("warmupSeconds").trim(), "warmupSeconds", 0, DurationLimits.MAX_SECONDS);
-        DurationLimits.parseSeconds(properties.getProperty("measureSeconds").trim(), "measureSeconds", 1, DurationLimits.MAX_SECONDS);
-        BenchmarkConfig.parseRunCount(properties.getProperty("runs"));
         String scenario = properties.getProperty("scenario").trim();
         if (!scenario.equals("warm") && !scenario.equals("cold") && !scenario.equals("both")) {
             throw new IllegalArgumentException("scenario must be warm, cold, or both");
@@ -79,6 +80,37 @@ public final class SessionManifest {
         if (!jfr.equals("true") && !jfr.equals("false")) {
             throw new IllegalArgumentException("jfr must be true or false");
         }
+        String configs = properties.getProperty("configs").trim();
+        BenchmarkConfig.parseConfigs(configs);
+        String mode = properties.getProperty("mode").trim();
+        String windows = properties.getProperty("windows").trim();
+        String warmup = properties.getProperty("warmupSeconds").trim();
+        String measure = properties.getProperty("measureSeconds").trim();
+        if (mode.equals("formal")) {
+            DurationLimits.parseSeconds(warmup, "warmupSeconds", 0, DurationLimits.MAX_SECONDS);
+            DurationLimits.parseSeconds(measure, "measureSeconds", 1, DurationLimits.MAX_SECONDS);
+            BenchmarkConfig.parseRunCount(properties.getProperty("runs"));
+            if (!windows.equals("none")) {
+                throw new IllegalArgumentException("a formal session has no interactive window list");
+            }
+        } else if (mode.equals("interactive")) {
+            if (!warmup.equals("per-window") || !measure.equals("per-window")) {
+                throw new IllegalArgumentException("interactive warmup and measure are recorded on each window");
+            }
+            BenchmarkConfig.parseWindows(windows);
+            if (!configs.equals("gabbro")) {
+                throw new IllegalArgumentException("an interactive session runs only gabbro");
+            }
+            if (!scenario.equals("warm") && !scenario.equals("cold")) {
+                throw new IllegalArgumentException("an interactive session uses one scenario");
+            }
+            if (BenchmarkConfig.parseRunCount(properties.getProperty("runs")) != 1) {
+                throw new IllegalArgumentException("an interactive session uses one JVM");
+            }
+        } else {
+            throw new IllegalArgumentException("session mode must be formal or interactive");
+        }
+        parseNonNegative(properties.getProperty("fixtureSetupMs").trim(), "fixtureSetupMs");
         String fixture = properties.getProperty("fixture").trim();
         String fixtureHash = properties.getProperty("fixtureLevelDatSha256").trim();
         if (fixture.equals("not-used") || fixture.equals("pending") || fixture.equals("failed")) {
@@ -92,6 +124,19 @@ public final class SessionManifest {
             throw new IllegalArgumentException("startedUtc is not a UTC timestamp");
         }
         return draft.endsWith("\n") ? draft : draft + "\n";
+    }
+
+    private static void parseNonNegative(String raw, String name) {
+        if (!raw.matches("[0-9]{1,18}")) {
+            throw new IllegalArgumentException(name + " must be a non-negative integer");
+        }
+        try {
+            if (Long.parseLong(raw) < 0) {
+                throw new IllegalArgumentException(name + " must be a non-negative integer");
+            }
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException(name + " must be a non-negative integer");
+        }
     }
 
     private static void requireSha(String value, String name) {

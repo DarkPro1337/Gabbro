@@ -1,16 +1,44 @@
 package org.gabbromc.gabbro.mixin;
 
+import java.util.AbstractList;
+import java.util.List;
+import net.minecraft.core.net.ServerCommandEntry;
 import net.minecraft.server.MinecraftServer;
+import org.gabbromc.gabbro.BenchCommands;
 import org.gabbromc.gabbro.GabbroBenchmark;
 import org.gabbromc.gabbro.GabbroServer;
 import org.gabbromc.gabbro.TickStats;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = MinecraftServer.class, remap = false)
 abstract class MinecraftServerMixin {
+    @Shadow
+    private List<ServerCommandEntry> commands;
+
+    /**
+     * Claims every queued {@code gabbro-bench} line before the game command parser runs.
+     * Stdin and the dedicated-server GUI are the only producers of this queue, so a connected
+     * player cannot arm or reject a window. Handling stays on the server thread, which also
+     * owns {@code doTick()} measurement state.
+     */
+    @Inject(method = "commandLineParser()V", at = @At("HEAD"), require = 1, expect = 1, allow = 1, remap = false)
+    private void gabbro$controlledWindow(CallbackInfo callback) {
+        if (!GabbroServer.onServerThread()) {
+            return;
+        }
+        List<String> claimed;
+        synchronized (commands) {
+            claimed = BenchCommands.drain(new CommandTexts(commands));
+        }
+        for (String command : claimed) {
+            GabbroServer.LOGGER.info(GabbroBenchmark.handleCommand(command));
+        }
+    }
+
     @Inject(method = "doTick()V", at = @At("HEAD"), require = 1, expect = 1, allow = 1, remap = false)
     private void gabbro$beforeTick(CallbackInfo callback) {
         if (!GabbroServer.onServerThread()) {
@@ -39,5 +67,28 @@ abstract class MinecraftServerMixin {
     @Inject(method = "stopServer()V", at = @At("RETURN"), require = 1, expect = 1, allow = 1, remap = false)
     private void gabbro$shutdownComplete(CallbackInfo callback) {
         GabbroServer.onShutdownComplete();
+    }
+
+    private static final class CommandTexts extends AbstractList<String> {
+        private final List<ServerCommandEntry> entries;
+
+        private CommandTexts(List<ServerCommandEntry> entries) {
+            this.entries = entries;
+        }
+
+        @Override
+        public String get(int index) {
+            return entries.get(index).command;
+        }
+
+        @Override
+        public int size() {
+            return entries.size();
+        }
+
+        @Override
+        public String remove(int index) {
+            return entries.remove(index).command;
+        }
     }
 }

@@ -65,7 +65,18 @@ class MeasurementWindowTest {
         assertFalse(window.enabled());
         complete(window, 0, 50);
         assertFalse(window.begin(1_000));
+        assertFalse(window.announceOpen());
         assertEquals(0, window.stats().snapshot().count());
+    }
+
+    @Test
+    void openIsAnnouncedOnce() {
+        MeasurementWindow window = new MeasurementWindow(1_000L, 1_000L);
+        assertFalse(window.begin(0));
+        assertFalse(window.announceOpen());
+        assertFalse(window.begin(1_000L));
+        assertTrue(window.announceOpen());
+        assertFalse(window.announceOpen());
     }
 
     private static void complete(MeasurementWindow window, long start, long duration) {

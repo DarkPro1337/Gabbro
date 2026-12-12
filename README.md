@@ -2,7 +2,7 @@
 
 Server-side development foundation for Better than Adventure! 8.0.1. Gabbro is an unofficial project. It is not affiliated with the BTA team or Mojang.
 
-This tree is milestone M2.0. M0, M1, and M1.1 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, and stricter startup checks. M2.0 adds an idle benchmark harness and a preliminary baseline. There is no plugin API and no performance patch.
+This tree is milestone M2.1. M0, M1, M1.1, and M2.0 remain in place: upstream checks, a server-only Babric mod, tick instrumentation, stricter startup checks, and an idle benchmark harness. M2.1 adds configuration selection, phase timings, and more than one measurement window in a single interactive server. There is no plugin API and no performance patch.
 
 The Maven group `org.gabbromc` and the version `0.0.1-SNAPSHOT` are local build coordinates. Nothing is published from this repository. License, name, and the namespace are unresolved, so this tree has no license file and is not a release.
 
@@ -63,7 +63,7 @@ An entry interval is stored only when another `doTick()` begins. The last comple
 
 The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. The durations sum to 6649.638 ms. Removing the maximum leaves 1150.171 ms across the other 100 ticks. One hundred entry intervals at 20.012 TPS sum to about 4997 ms, which is less than the 5499 ms maximum. That maximum cannot lie inside a recorded interval, so it is the final `doTick()`. That tick parses the stop command, and the loop then exits. It is a shutdown tick, not a startup tick. This explains that log. It is not a performance result.
 
-`benchmark` is separate from `smokeTest`. It records an idle window that starts after warmup and closes before `stop`. Lifetime `GABBRO_TICK_STATS` still include startup and that final stop tick. The method and the three configurations are described in `docs/benchmarks/methodology.md`.
+`benchmark` is separate from `smokeTest`. It records an idle window that starts after warmup and closes before `stop`. Lifetime `GABBRO_TICK_STATS` still include startup and that final stop tick. Omitting `gabbro.bench.configs` runs original, Babric, and Gabbro. A short Gabbro-only diagnostic, a JFR profile, and the full baseline are written up in `docs/benchmarks/methodology.md`. Do not run two benchmarks at once.
 
 ## Check and test
 
