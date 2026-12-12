@@ -202,19 +202,19 @@ In the server console, for each workload, arm one window and leave the client do
 gabbro-bench window 10 60
 ```
 
-When the log shows `GABBRO_BENCH_OPEN` for that window, start a recording from another terminal. Use the JDK 21 `jcmd` beside the server runtime:
+When the log shows `GABBRO_BENCH_OPEN` for that window, start a recording from another terminal. Use the JDK 21 `jcmd` beside the server runtime. A relative `filename` is created in the server's working directory, which is the directory printed by `GABBRO_PROFILE`, next to `logs/latest.log` and `gc.log`:
 
 ```text
-jcmd <pid> JFR.start name=connected-idle settings=profile filename=connected-idle.jfr
+"C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\jcmd.exe" <pid> JFR.start name=connected-idle settings=profile filename=connected-idle.jfr
 ```
 
 Stop that recording when `GABBRO_BENCH` closes the window, and before `stop`:
 
 ```text
-jcmd <pid> JFR.stop name=connected-idle
+"C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\jcmd.exe" <pid> JFR.stop name=connected-idle
 ```
 
-Use a different `name` and `filename` for each workload: `connected-idle`, `existing-chunks`, and `new-chunks`. Run those files from the session directory printed by `GABBRO_PROFILE`, so the recordings stay next to that server's `logs/latest.log` and `gc.log`. The bench lines in that log are the MSPT record. This task does not write a `result.properties` row for those windows, because it does not observe their open and close times.
+Use a different `name` and `filename` for each workload: `connected-idle`, `existing-chunks`, and `new-chunks`. The bench lines in `logs/latest.log` are the MSPT record. This task does not write a `result.properties` row for those windows, because it does not observe their open and close times.
 
 Suggested order, all on the same server and the same disposable world:
 
@@ -223,7 +223,13 @@ Suggested order, all on the same server and the same disposable world:
 3. Walk through chunks that are already generated. Repeat the window and use `existing-chunks`.
 4. Walk into terrain that has not been generated. Repeat the window and use `new-chunks`.
 5. Send chat and place a block during one of the windows, or in a short extra `gabbro-bench window 0 15` if those actions should not be mixed into the three workloads.
-6. Disconnect, type `stop`, and after the server exits check that the placed block is still in the world copy under the printed session directory.
+6. Note the placed block's coordinates. Disconnect, then type `stop` in the server console. After the process exits, the world remains at `<session>\baseline`. Do not start `profileSession` again to look for the block: that task copies a fresh fixture. From the printed directory, start the same runtime on the saved world and reconnect:
+
+```bat
+"C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\java.exe" -Xms1G -Xmx1G -jar fabric-server-launch.jar nogui --offline --world baseline --port 35583
+```
+
+Connect to `127.0.0.1:35583` and confirm the block is still there, then type `stop`.
 
 Do not run `benchmark` or `smokeTest` while this server is up.
 
