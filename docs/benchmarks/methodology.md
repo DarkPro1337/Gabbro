@@ -20,6 +20,8 @@ Gabbro keeps the lifetime `GABBRO_TICK_STATS` line. That line still includes sta
 
 The benchmark window is a second recorder. It starts on the first `doTick()` entry at or after `gabbro.bench.warmupSeconds` from the first tick, and it closes on the next `doTick()` entry at or after `gabbro.bench.measureSeconds` from the open. That closing tick is not recorded. A tick that starts inside the window is kept even if it runs past the deadline, including a GC pause that lands inside it.
 
+`GABBRO_BENCH_OPEN` is written on the tick that opens the window, before that tick returns. It does not change which ticks are sampled. The harness accepts that line only when it comes from the Gabbro logger in the form `[HH:mm:ss] [Gabbro/INFO]: GABBRO_BENCH_OPEN ...`. Chat and other loggers can contain the same words and do not open or close a window. A line from an older session that has no open marker is still read from `GABBRO_BENCH` alone when that line has the same logger prefix.
+
 The window therefore excludes:
 
 - JVM and server startup, including world creation or world load before the tick loop
@@ -86,17 +88,91 @@ PowerShell splits an unquoted `-Pgabbro.bench.warmup=60` at the dot, so quote ea
 | `gabbro.bench.measure` | 120 | Integer seconds, 1 through 86400, with the same rejection rule |
 | `gabbro.bench.runs` | 3 | Integer 1 through 100 |
 | `gabbro.bench.scenario` | `warm` | `warm`, `cold`, or `both` |
+| `gabbro.bench.configs` | `original,babric,gabbro` | Comma-separated `original`, `babric`, and `gabbro`, in the requested order, without duplicates. Omitting the property runs that full matrix |
 | `gabbro.bench.jfr` | unset, meaning false | `true` or `false`. `true` adds a profile recording. Those runs are not baseline numbers |
+| `gabbro.bench.windows` | unset | One or more `warmup:measure` pairs, comma-separated, at most 20. This is an interactive Gabbro session, not a formal comparison. It requires `gabbro.bench.configs=gabbro`, `gabbro.bench.runs=1`, and `gabbro.bench.scenario=warm` or `cold`. Do not also set `gabbro.bench.warmup` or `gabbro.bench.measure` |
 
 An explicit JVM property `gabbro.bench.warmupSeconds` or `gabbro.bench.measureSeconds` uses the same integer rule. An absent JVM property means zero, which leaves the in-process window disabled. A malformed explicit value aborts server startup instead of disabling the window.
 
-Each `benchmark` invocation creates a new directory under `run/benchmarks/sessions/<timestamp>-<id>/`. That directory holds `manifest.properties`, `git-status.txt`, `summary.tsv` or `summary-jfr.tsv`, and one subdirectory per configuration, scenario, and run. The run directory holds the game log, stdout, stderr, `gc.log`, `result.properties`, and `recording.jfr` when JFR is enabled. The manifest records the Git revision or `unavailable`, whether the work tree was dirty, the upstream JAR and Babric zip SHA-256 values, the JVM version and arguments, the workload parameters, and the prepared-world identity when a warm run used one. A failed or interrupted invocation leaves the directory in place with `status=failed` or `status=incomplete`. A later invocation does not delete or rewrite it.
+Each `benchmark` invocation creates a new directory under `run/benchmarks/sessions/<timestamp>-<id>/`. That directory holds `manifest.properties`, `git-status.txt`, and one summary file: `summary.tsv`, `summary-jfr.tsv`, `summary-interactive.tsv`, or `summary-interactive-jfr.tsv`. It also holds one subdirectory per configuration, scenario, and run. The run directory holds the game log, stdout, stderr, `gc.log`, `result.properties`, and `recording.jfr` when JFR is enabled. An interactive session writes `result-1.properties`, `result-2.properties`, and so on, because those windows share one JVM. The manifest records the Git revision or `unavailable`, whether the work tree was dirty, the upstream JAR and Babric zip SHA-256 values, the JVM version and arguments, the selected configurations, the workload parameters, and the prepared-world identity when a warm run used one. Formal manifests store `warmupSeconds` and `measureSeconds` as the schedule. Interactive manifests store `per-window` in those two fields and the schedule in `windows`. A failed or interrupted invocation leaves the directory in place with `status=failed` or `status=incomplete`. A later invocation does not delete or rewrite it.
+
+The summary header names `setupMs`, `startupMs`, `warmupMs`, `measurementMs`, `shutdownMs`, and `processingMs`. `readyMs` is the same span as `startupMs`. Sessions written before those columns existed do not have them. Do not fill the new columns in from an older file. `runtimeSetupMs` and `worldCopyMs` are the two parts of setup that are written on `result.properties`: extracting the Babric runtime, and copying the warm world. Their sum is not required to equal `setupMs`, because directory creation and the property file sit in the remainder.
 
 Cold lets the server create `baseline` in that run directory. Warm copies a published fixture. The fixture is reusable only after the original server's preparation passes `RunChecks.requireRun`, `level.dat` is non-empty, and `fixture.properties` matches the current upstream SHA-256, seed, view distance, difficulty, and `spawn-monsters`. A stale or incomplete fixture is left on disk and is not copied. Preparation then writes a new fixture directory. The copy is hashed against the fixture before the benchmark JVM starts. Older trees such as `run/benchmarks/prepared-world/` and `run/benchmarks/results/` are not migrated or deleted.
 
 Raw logs, GC logs, recordings, fixtures, and session files stay under `run/`, which is gitignored. `result.properties` repeats `over50ms` and the wall-clock fields. MSPT fields on configurations A and B are `n/a`. They are not stored as zero.
 
 A and B have no `GABBRO_BENCH` line. After `Done (` they stay up for warmup plus measure seconds and then stop. Their comparable outputs are ready time, shutdown time, and the GC cut.
+
+## Developer workflows
+
+Quote every `-P` argument in PowerShell. These three workflows use the same JVM flags, the same world inputs, and the same validation. They differ in which configurations run and how long the window is. A diagnostic or a profile is not a baseline, and it does not replace the three-run warm table in `docs/benchmarks/m2.0-findings.md`.
+
+Quick diagnostic. One Gabbro JVM, one short window, warm world:
+
+```bat
+.\gradlew.bat benchmark "-Pgabbro.bench.configs=gabbro" "-Pgabbro.bench.warmup=5" "-Pgabbro.bench.measure=15" "-Pgabbro.bench.runs=1" "-Pgabbro.bench.scenario=warm"
+```
+
+Profiling. Same shape, with the profile recording. The recording still starts at process launch, so it includes startup. Those rows go to `summary-jfr.tsv` and are not baseline numbers.
+
+```bat
+.\gradlew.bat benchmark "-Pgabbro.bench.configs=gabbro" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=20" "-Pgabbro.bench.runs=1" "-Pgabbro.bench.scenario=warm" "-Pgabbro.bench.jfr=true"
+```
+
+Full baseline. Omit `gabbro.bench.configs`. The task then runs original, Babric, and Gabbro, for the default 60 seconds of warmup, 120 seconds of measurement, and 3 runs. Run that only when the measurement method or the server configuration changed in a way that would make the previous baseline incomparable. A tooling change that leaves the sampled ticks, the JVM flags, and the workload alone does not require a new full baseline.
+
+```bat
+.\gradlew.bat benchmark "-Pgabbro.bench.warmup=60" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.runs=3" "-Pgabbro.bench.scenario=warm"
+```
+
+Do not start a second `benchmark` while one is running. The task tries `run/benchmarks/benchmark.lock` and stops immediately when another invocation holds it. It does not wait. A normal interrupt destroys the managed server and waits for that process to exit before the lock is released. If the driver JVM is killed without running its shutdown hook, the operating system releases the lock even if the server is still running. The hook is best-effort and does not run after an uncatchable termination. `smokeTest` does not take that lock. Do not run it beside a benchmark whose numbers you intend to keep: it competes for the same machine.
+
+## Phase timings
+
+Each row records harness wall-clock durations, separately from the in-process `wallMs`:
+
+| Field | From | To |
+| --- | --- | --- |
+| `setupMs` | Start of this run's directory, runtime extract, and world copy | `ProcessBuilder.start` |
+| `startupMs`, `readyMs` | Process start | The harness observes `Done (` |
+| `warmupMs` | `Done (` for a formal run, or the moment the interactive command is written | `GABBRO_BENCH_OPEN`, or the configured warmup hold for A and B. Zero on a formal run when the window had already opened before ready was observed |
+| `measurementMs` | End of that warmup observation | `GABBRO_BENCH`, or the configured measure hold for A and B |
+| `shutdownMs` | `stop` is written | The process exits |
+| `processingMs` | Process exit | The result text is validated, immediately before it is written |
+
+The harness polls the log every 400 ms, so `warmupMs` and `measurementMs` can be short by about one poll. `wallMs` is still the in-process duration from window open to the closing tick. Formal GC cuts still use ready time plus the configured warmup and measure. They do not use these observed phases. Interactive GC cuts use the harness offsets from process start to the observed open and close of that window, so an earlier window and the gap before the next one are not included. Those offsets are still harness time, not JVM uptime. The same approximation between process start and the GC log clock remains. Identical metric definitions do not mean the instrumentation overhead is unchanged: the tick path no longer allocates a list on every tick, and that difference is not itself a measured speedup.
+
+`runtimeSetupMs` and `worldCopyMs` exist so a later change can see whether extracting the Babric zip, or copying the fixture, dominates setup.
+
+On 12 Dec 2026 a warm Gabbro diagnostic, 5 seconds of warmup and 15 seconds of measurement, reused an existing fixture (`fixtureSetupMs=14`). That run recorded `setupMs=333`, of which `runtimeSetupMs=119` and `worldCopyMs=209`. Startup was 10198 ms, the harness measurement wait was 15046 ms, shutdown was 2402 ms, and result processing was 14 ms. Setup is a fraction of a second next to startup and next to a 15 second window. A cache of the extracted runtime is not justified by that measurement. The world copy stays per run, because each JVM needs its own copy of the fixture. A later machine can revisit a cache if its `setupMs` becomes large beside the window.
+
+## Interactive windows
+
+Formal comparisons stay one JVM per run, with one automatic window armed by `-Dgabbro.bench.warmupSeconds` and `-Dgabbro.bench.measureSeconds`. The `benchmark` task still does that unless `gabbro.bench.windows` is set.
+
+An interactive session starts Gabbro without those two properties. The console command `gabbro-bench window <warmupSeconds> <measureSeconds>` arms the next window. Warmup starts on the next `doTick()` after the command is accepted, not at server startup. A second command is rejected with `GABBRO_BENCH_REJECTED reason=window-active` until the open window closes. `gabbro-bench status` prints the current state. The same commands are rejected with `reason=automatic-window` while a formal window is armed. `stop` is unchanged and is not claimed by Gabbro.
+
+The task can send those commands itself:
+
+```bat
+.\gradlew.bat benchmark "-Pgabbro.bench.configs=gabbro" "-Pgabbro.bench.runs=1" "-Pgabbro.bench.scenario=warm" "-Pgabbro.bench.windows=5:15,0:15"
+```
+
+That is one JVM and two windows. The summary is `summary-interactive.tsv`. It is not a formal comparison. A and B cannot arm windows, because they do not load Gabbro.
+
+From a manual server console, with the benchmark JVM flags and without the automatic window properties, the same commands are:
+
+```text
+gabbro-bench window 5 15
+gabbro-bench window 0 15
+gabbro-bench status
+stop
+```
+
+## Where the task lives
+
+`benchmark` is still the Gradle task. It checks the upstream JAR, the Babric zip, and the Gabbro JAR, then runs `org.gabbromc.gabbro.harness.bench.BenchmarkDriver`. Process startup, the session directory, the fixture, the lock, and result validation live in that driver. Smoke launches and the verification tasks stay in `build.gradle.kts`. That split is the accepted scope. It does not leave the benchmark-orchestration criteria unfinished.
 
 ## JFR
 
@@ -106,7 +182,60 @@ Profile recordings use the JDK 21 flag:
 -XX:StartFlightRecording=filename=recording.jfr,settings=profile,dumponexit=true,disk=true
 ```
 
-`settings=profile` enables allocation and CPU sampling. That has overhead, so a JFR run is stored separately (`summary-jfr.tsv`) and is not mixed into the baseline table. Recordings stay local. Inspection uses `jfr summary` and `jfr print` from the same JDK. async-profiler is not used.
+`settings=profile` enables allocation and CPU sampling. That has overhead, so a JFR run is stored separately (`summary-jfr.tsv`) and is not mixed into the baseline table. Recordings stay local. Inspection uses `jfr summary` and `jfr print` from the same JDK. async-profiler is not used. The connected-player session below does not use this launch flag. It starts a recording from the console after warmup.
+
+## Manual connected-player session
+
+`gabbro.bench.windows` sends a fixed schedule and then stops the server. It is not the session used while a person is connected. `profileSession` starts one Gabbro JVM with the benchmark heap, GC log, and loopback world. It does not pass `gabbro.bench.measureSeconds`, and it does not pass `-XX:StartFlightRecording`. Java 21 remains the runtime for a connected-player session. The short unattended probe below may point `gabbro.server.java` at Java 17. That does not change the Java 21 compilation toolchain or the primary benchmark runtime.
+
+Start it from the repository in its own terminal, and leave that terminal open:
+
+```bat
+.\gradlew.bat profileSession --console=plain
+```
+
+The task prints `GABBRO_PROFILE pid=<pid> address=127.0.0.1 directory=<session>`. The dedicated-server port is 35583. Connect an unmodified BTA 8.0.1 client to `127.0.0.1:35583`. The world is a disposable copy of the warm benchmark fixture. Walking away from that spawn is what generates new chunks.
+
+In that same server console, one command arms the window, starts a JDK `profile` recording when warmup ends, and writes the evidence when the window closes. A second terminal, `jcmd`, and the server PID are not required. The recording is created with `jdk.jfr.Recording` inside the server process. Ordinary launches and formal benchmarks do not create one.
+
+```text
+profile connected-idle 10 120
+profile existing-chunks 10 120
+profile new-chunks 10 120
+profile status
+```
+
+`10` is warmup seconds and `120` is measurement seconds. Warmup starts on the next tick after the recording has been prepared. The JFR recording starts at the end of warmup, on a background thread, and stops after the measurement window closes. Startup, the warmup ticks, and shutdown are outside that recording. The log reports `startDiscrepancyMs` and `stopDiscrepancyMs`, which are the differences between the tick window and the recording. Progress lines are about five seconds apart. The server stays up after `GABBRO_PROFILE_COMPLETED`.
+
+A workload name is a lowercase letter, then lowercase letters, digits, or hyphens. Names that would be a path, a Windows device name, or `status` are rejected. Repeating a name writes `profiles/<workload>/1`, then `profiles/<workload>/2`, and so on, under the printed session directory. Each directory holds `recording.jfr`, `metrics.properties`, `gc.properties`, and `workload.properties`. `status=completed` is written only after the window closed, the recording file is non-empty, and `metrics.properties` and `gc.properties` have been written. The workload file is the last of those files to be published. A `stop` during an open window writes `status=incomplete`. A failure while writing the evidence does not leave `status=completed` behind. The session `manifest.properties` and `logs/latest.log` stay beside that tree.
+
+`gc.properties` uses `RuntimeMXBean` uptime at the tick-window boundaries. That is the GC log clock. It is not the JFR interval. The discrepancy fields are the difference.
+
+`profile` and `gabbro-bench` lines are taken from the dedicated-server console queue before the game command parser runs. Connected players do not submit that queue. A second profile, or a `gabbro-bench window`, is rejected while one profile is active. Formal runs still reject console windows because their automatic window is already armed.
+
+Suggested order, all on the same server and the same disposable world:
+
+1. Connect the unmodified client. Confirm the client reaches the world. No Gabbro mod belongs on the client.
+2. Stand still and run `profile connected-idle 10 120`. Wait for `GABBRO_PROFILE_COMPLETED`.
+3. Walk through chunks that are already generated and run `profile existing-chunks 10 120`.
+4. Walk into terrain that has not been generated and run `profile new-chunks 10 120`.
+5. Place one block that is not already the terrain at that spot. Write down the block and the x, y, and z the client shows before doing anything else. A chat line containing those three numbers is a convenient copy; write them down as well, because the next launch replaces `logs/latest.log`.
+6. Disconnect, then type `stop`. Wait until the process exits. Do not start another `profileSession`. That task copies a fresh fixture and will not load this world.
+7. The printed `directory=` is the server working directory (`<session>\gabbro\warm\1` when the config is Gabbro). It contains `fabric-server-launch.jar` and `baseline`. From that directory, with Java 21, restart the same world. Do not pass `gabbro.profile.directory`, and do not reuse `gc.log`, so the profile evidence stays intact:
+
+```bat
+"C:\Program Files\Eclipse Adoptium\jdk-21.0.4.7-hotspot\bin\java.exe" -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Xms1G -Xmx1G -XX:+UseG1GC -XX:+AlwaysPreTouch -Xlog:gc*:file=gc-restart.log:time,uptime,level,tags -jar fabric-server-launch.jar nogui --offline --world baseline --port 35583
+```
+
+8. Connect to `127.0.0.1:35583`. Look at the written coordinates. Record whether that block is still the block you placed. Type `stop`.
+
+Do not run this restart inside `20261212T173303754Z-2ceb1429`. That session has no recorded placed-block coordinate, and a restart there would replace its log. The 12 Dec `existing-chunks` window also generated chunks; the name alone does not mean the player stayed in resident terrain.
+
+Do not run `benchmark` or `smokeTest` while this server is up.
+
+A disposable tooling check, with no connected player, is `.\gradlew.bat profileSession --console=plain "-Pgabbro.bench.profileProbe=true"`. It sends `profile diagnostic 1 5`, waits for `GABBRO_PROFILE_COMPLETED`, and then stops. That recording is not a connected-player result. Pointing `-Pgabbro.server.java` at Temurin 17 runs that same probe on Java 17. Java 21 stays the default server runtime. The 12 Dec 2026 Java 17 probe is in `docs/benchmarks/m2.1-findings.md`.
+
+The 12 Dec 2026 session that used the console commands above is `docs/benchmarks/m2.1-findings.md`. That write-up is one manual JVM. It is not a formal repetition of the idle baseline.
 
 ## What this workload cannot answer
 

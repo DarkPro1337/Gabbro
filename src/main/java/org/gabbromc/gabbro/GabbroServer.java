@@ -56,6 +56,7 @@ public final class GabbroServer implements DedicatedServerModInitializer {
         }
         shutdownBegan = true;
         LOGGER.info("GABBRO_SHUTDOWN_BEGIN");
+        GabbroBenchmark.onShutdown();
     }
 
     public static void onShutdownComplete() {

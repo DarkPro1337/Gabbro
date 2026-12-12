@@ -1,83 +1,55 @@
 package org.gabbromc.gabbro;
 
-import org.slf4j.Logger;
-
 /**
- * Optional idle-benchmark window. It is inactive unless the JVM is started with
- * {@code gabbro.bench.measureSeconds} greater than zero. Lifetime {@link TickStats#SERVER}
- * recording is separate and still covers the whole run.
+ * Idle-benchmark windows. A positive {@code gabbro.bench.measureSeconds} property arms one
+ * automatic window for a formal run. When that property is absent, console commands can arm
+ * later windows in the same process, one at a time. Lifetime {@link TickStats#SERVER}
+ * recording stays separate and still covers the whole run.
  */
 public final class GabbroBenchmark {
-    private static final MeasurementWindow WINDOW = new MeasurementWindow(warmupNanos(), measureNanos());
-    private static boolean published;
+    private static final BenchWindows WINDOWS = BenchWindows.fromSystemProperties();
+    private static final ProfileSession PROFILES = ProfileSession.fromSystemProperty(GabbroServer.LOGGER::info);
 
     private GabbroBenchmark() {
     }
 
     public static void onBegin(long now) {
-        if (WINDOW.begin(now) && !published) {
-            published = true;
-            log(GabbroServer.LOGGER);
+        if (PROFILES.isEnabled()) {
+            PROFILES.beforeTick(WINDOWS);
+        }
+        int messages = WINDOWS.onBegin(now);
+        if (PROFILES.isEnabled()) {
+            PROFILES.afterTick(WINDOWS, now, messages);
+        }
+        if (messages == 0) {
+            return;
+        }
+        String open = WINDOWS.openMessage();
+        if (open != null) {
+            GabbroServer.LOGGER.info(open);
+        }
+        String bench = WINDOWS.benchMessage();
+        if (bench != null) {
+            GabbroServer.LOGGER.info(bench);
         }
     }
 
     public static void onEnd(long now) {
-        WINDOW.end(now);
+        WINDOWS.onEnd(now);
     }
 
-    static void log(Logger logger) {
-        TickStats.Snapshot snapshot = WINDOW.stats().snapshot();
-        long intervals = WINDOW.stats().intervalCount();
-        double meanIntervalMs = intervals == 0
-                ? Double.NaN
-                : WINDOW.stats().intervalSumNanos() / (double) intervals / 1_000_000.0;
-        double outsideMs = Double.isFinite(snapshot.meanMspt()) && Double.isFinite(meanIntervalMs)
-                ? meanIntervalMs - snapshot.meanMspt()
-                : Double.NaN;
-        String elapsed = WINDOW.hasRecordedEnd() ? Long.toString(WINDOW.elapsedMillis()) : "n/a";
-        String lastReturn = WINDOW.hasRecordedEnd() ? Long.toString(WINDOW.elapsedMillis()) : "n/a";
-        logger.info(
-                "GABBRO_BENCH elapsedMs={} count={} meanMspt={} p50={} p95={} p99={} max={} over50ms={} tps={} window={} meanIntervalMs={} intervalMinusMeanMs={} wallMs={} nominalMs={} overshootMs={} lastReturnMs={} effectiveTps={}",
-                elapsed,
-                snapshot.count(),
-                format(snapshot.meanMspt()),
-                format(snapshot.p50Mspt()),
-                format(snapshot.p95Mspt()),
-                format(snapshot.p99Mspt()),
-                format(snapshot.maxMspt()),
-                snapshot.overBudget(),
-                format(snapshot.ticksPerSecond()),
-                snapshot.windowSize(),
-                format(meanIntervalMs),
-                format(outsideMs),
-                WINDOW.wallMillis(),
-                WINDOW.nominalMillis(),
-                WINDOW.overshootMillis(),
-                lastReturn,
-                format(WINDOW.effectiveTicksPerSecond()));
+    public static void onShutdown() {
+        PROFILES.shutdown();
     }
 
-    private static String format(double value) {
-        if (!Double.isFinite(value)) {
-            return "n/a";
+    public static String handleCommand(String command) {
+        String normalized = BenchCommands.normalize(command);
+        if (ProfileCommands.matches(normalized)) {
+            return PROFILES.submit(WINDOWS, normalized);
         }
-        return String.format(java.util.Locale.ROOT, "%.3f", value);
-    }
-
-    private static long warmupNanos() {
-        return explicitNanos("gabbro.bench.warmupSeconds");
-    }
-
-    private static long measureNanos() {
-        return explicitNanos("gabbro.bench.measureSeconds");
-    }
-
-    private static long explicitNanos(String name) {
-        String raw = System.getProperty(name);
-        if (raw == null) {
-            return 0L;
+        if (PROFILES.blocksBenchCommands()) {
+            return "GABBRO_BENCH_REJECTED reason=profile-active";
         }
-        long seconds = DurationLimits.parseSeconds(raw, name, 0, DurationLimits.MAX_SECONDS);
-        return DurationLimits.secondsToNanos(seconds);
+        return BenchCommands.apply(WINDOWS, command);
     }
 }

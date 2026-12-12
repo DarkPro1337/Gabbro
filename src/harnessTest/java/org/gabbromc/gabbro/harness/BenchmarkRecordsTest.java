@@ -40,6 +40,12 @@ class BenchmarkRecordsTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> BenchmarkRecords.requireResult(gabbroResult().replace("config=gabbro", "config=original").replace("meanMspt=10.000", "meanMspt=0")));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> BenchmarkRecords.requireResult(gabbroResult().replace("startupMs=1000", "startupMs=1001")));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> BenchmarkRecords.requireResult(gabbroResult().replace("setupMs=20", "setupMs=1")));
     }
 
     private static String gabbroResult() {
@@ -47,11 +53,19 @@ class BenchmarkRecordsTest {
                 config=gabbro
                 scenario=warm
                 run=1
+                windowIndex=1
+                setupMs=20
+                startupMs=1000
+                warmupMs=0
+                measurementMs=5000
+                shutdownMs=2000
+                processingMs=1
+                runtimeSetupMs=5
+                worldCopyMs=5
+                readyMs=1000
                 warmupSeconds=0
                 measureSeconds=1
                 jfr=false
-                readyMs=1000
-                shutdownMs=2000
                 doneNs=3000
                 gcPauses=0
                 gcPauseMs=0.000

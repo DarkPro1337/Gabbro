@@ -27,6 +27,20 @@ class SessionManifestTest {
         assertTrue(published.contains("status=incomplete"));
     }
 
+    @Test
+    void interactiveManifestNamesEachWindowInsteadOfTheFormalDefaults() {
+        String numeric = draft("0123456789abcdef", "false", "pending", "unavailable")
+                .replace("mode=formal", "mode=interactive")
+                .replace("windows=none", "windows=5:15,0:15")
+                .replace("configs=original,babric,gabbro", "configs=gabbro")
+                .replace("scenario=both", "scenario=warm");
+        assertThrows(IllegalArgumentException.class, () -> SessionManifest.render(numeric));
+        String interactive = numeric
+                .replace("warmupSeconds=5", "warmupSeconds=per-window")
+                .replace("measureSeconds=15", "measureSeconds=per-window");
+        assertTrue(SessionManifest.render(interactive).contains("windows=5:15,0:15"));
+    }
+
     private static String draft(String revision, String dirty, String fixture, String fixtureHash) {
         return """
                 status=incomplete
@@ -42,6 +56,10 @@ class SessionManifestTest {
                 runs=1
                 scenario=both
                 jfr=false
+                configs=original,babric,gabbro
+                mode=formal
+                windows=none
+                fixtureSetupMs=0
                 seed=gabbro-m2
                 viewDistance=10
                 difficulty=2

@@ -24,6 +24,7 @@ public final class MeasurementWindow {
     private boolean closed;
     private boolean recording;
     private boolean recordedEnd;
+    private boolean announcedOpen;
 
     public MeasurementWindow(long warmupNanos, long measureNanos) {
         if (warmupNanos < 0 || measureNanos < 0) {
@@ -35,6 +36,17 @@ public final class MeasurementWindow {
 
     public boolean enabled() {
         return measureNanos > 0;
+    }
+
+    /**
+     * @return true once, the first time this is called after the window has opened
+     */
+    public boolean announceOpen() {
+        if (!open || announcedOpen) {
+            return false;
+        }
+        announcedOpen = true;
+        return true;
     }
 
     public boolean isClosed() {

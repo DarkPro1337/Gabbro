@@ -126,9 +126,12 @@ class RunChecksTest {
         assertTrue(mixins.contains("\"required\": true"));
         assertTrue(mixins.contains("\"defaultRequire\": 1"));
         assertTrue(server.contains("SUPPORTED_BTA_VERSION = \"8.0.1\""));
-        assertEquals(4, count(mixin, "require = 1"));
-        assertEquals(4, count(mixin, "expect = 1"));
-        assertEquals(4, count(mixin, "allow = 1"));
+        assertEquals(5, count(mixin, "require = 1"));
+        assertEquals(5, count(mixin, "expect = 1"));
+        assertEquals(5, count(mixin, "allow = 1"));
+        assertTrue(mixin.contains("method = \"doTick()V\""));
+        assertTrue(mixin.contains("method = \"stopServer()V\""));
+        assertTrue(mixin.contains("method = \"commandLineParser()V\""));
     }
 
     private static int count(String text, String token) {

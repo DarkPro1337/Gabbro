@@ -15,11 +15,19 @@ public final class BenchmarkRecords {
         "config",
         "scenario",
         "run",
+        "windowIndex",
+        "setupMs",
+        "startupMs",
+        "warmupMs",
+        "measurementMs",
+        "shutdownMs",
+        "processingMs",
+        "runtimeSetupMs",
+        "worldCopyMs",
+        "readyMs",
         "warmupSeconds",
         "measureSeconds",
         "jfr",
-        "readyMs",
-        "shutdownMs",
         "doneNs",
         "gcPauses",
         "gcPauseMs",
@@ -67,8 +75,28 @@ public final class BenchmarkRecords {
             throw new IllegalArgumentException("scenario must be warm or cold");
         }
         parseLong(required(properties, "run"), "run", 1, Integer.MAX_VALUE);
-        parseLong(required(properties, "readyMs"), "readyMs", 0, Long.MAX_VALUE);
+        parseLong(required(properties, "windowIndex"), "windowIndex", 1, Integer.MAX_VALUE);
+        long setupMs = parseLong(required(properties, "setupMs"), "setupMs", 0, Long.MAX_VALUE);
+        long startupMs = parseLong(required(properties, "startupMs"), "startupMs", 0, Long.MAX_VALUE);
+        parseLong(required(properties, "warmupMs"), "warmupMs", 0, Long.MAX_VALUE);
+        parseLong(required(properties, "measurementMs"), "measurementMs", 0, Long.MAX_VALUE);
         parseLong(required(properties, "shutdownMs"), "shutdownMs", 0, Long.MAX_VALUE);
+        parseLong(required(properties, "processingMs"), "processingMs", 0, Long.MAX_VALUE);
+        long runtimeSetupMs = parseLong(required(properties, "runtimeSetupMs"), "runtimeSetupMs", 0, Long.MAX_VALUE);
+        long worldCopyMs = parseLong(required(properties, "worldCopyMs"), "worldCopyMs", 0, Long.MAX_VALUE);
+        long readyMs = parseLong(required(properties, "readyMs"), "readyMs", 0, Long.MAX_VALUE);
+        if (startupMs != readyMs) {
+            throw new IllegalArgumentException("startupMs and readyMs record different spans");
+        }
+        long setupParts;
+        try {
+            setupParts = Math.addExact(runtimeSetupMs, worldCopyMs);
+        } catch (ArithmeticException exception) {
+            throw new IllegalArgumentException("setup breakdown exceeds setupMs");
+        }
+        if (setupParts > setupMs + 5L) {
+            throw new IllegalArgumentException("setup breakdown exceeds setupMs");
+        }
         requireDone(required(properties, "doneNs"));
         requireGc(
                 required(properties, "gcPauses"),
