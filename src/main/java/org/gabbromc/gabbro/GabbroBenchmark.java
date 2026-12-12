@@ -34,9 +34,11 @@ public final class GabbroBenchmark {
         double outsideMs = Double.isFinite(snapshot.meanMspt()) && Double.isFinite(meanIntervalMs)
                 ? meanIntervalMs - snapshot.meanMspt()
                 : Double.NaN;
+        String elapsed = WINDOW.hasRecordedEnd() ? Long.toString(WINDOW.elapsedMillis()) : "n/a";
+        String lastReturn = WINDOW.hasRecordedEnd() ? Long.toString(WINDOW.elapsedMillis()) : "n/a";
         logger.info(
-                "GABBRO_BENCH elapsedMs={} count={} meanMspt={} p50={} p95={} p99={} max={} over50ms={} tps={} window={} meanIntervalMs={} intervalMinusMeanMs={}",
-                WINDOW.elapsedMillis(),
+                "GABBRO_BENCH elapsedMs={} count={} meanMspt={} p50={} p95={} p99={} max={} over50ms={} tps={} window={} meanIntervalMs={} intervalMinusMeanMs={} wallMs={} nominalMs={} overshootMs={} lastReturnMs={} effectiveTps={}",
+                elapsed,
                 snapshot.count(),
                 format(snapshot.meanMspt()),
                 format(snapshot.p50Mspt()),
@@ -47,7 +49,12 @@ public final class GabbroBenchmark {
                 format(snapshot.ticksPerSecond()),
                 snapshot.windowSize(),
                 format(meanIntervalMs),
-                format(outsideMs));
+                format(outsideMs),
+                WINDOW.wallMillis(),
+                WINDOW.nominalMillis(),
+                WINDOW.overshootMillis(),
+                lastReturn,
+                format(WINDOW.effectiveTicksPerSecond()));
     }
 
     private static String format(double value) {
@@ -58,20 +65,19 @@ public final class GabbroBenchmark {
     }
 
     private static long warmupNanos() {
-        return secondsProperty("gabbro.bench.warmupSeconds") * 1_000_000_000L;
+        return explicitNanos("gabbro.bench.warmupSeconds");
     }
 
     private static long measureNanos() {
-        return secondsProperty("gabbro.bench.measureSeconds") * 1_000_000_000L;
+        return explicitNanos("gabbro.bench.measureSeconds");
     }
 
-    private static long secondsProperty(String name) {
-        String raw = System.getProperty(name, "0").trim();
-        try {
-            long value = Long.parseLong(raw);
-            return Math.max(0, value);
-        } catch (NumberFormatException exception) {
-            return 0;
+    private static long explicitNanos(String name) {
+        String raw = System.getProperty(name);
+        if (raw == null) {
+            return 0L;
         }
+        long seconds = DurationLimits.parseSeconds(raw, name, 0, DurationLimits.MAX_SECONDS);
+        return DurationLimits.secondsToNanos(seconds);
     }
 }

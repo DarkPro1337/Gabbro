@@ -26,7 +26,37 @@ class MeasurementWindowTest {
         assertTrue(closed);
         assertTrue(window.isClosed());
         assertEquals(2, window.stats().snapshot().count());
+        assertEquals(4000.0, window.stats().snapshot().maxMspt(), 1.0e-6);
         assertEquals(4500, window.elapsedMillis());
+        assertEquals(4500, window.wallMillis());
+        assertEquals(1000, window.nominalMillis());
+        assertEquals(3500, window.overshootMillis());
+        assertEquals(2 / 4.5, window.effectiveTicksPerSecond(), 1.0e-9);
+    }
+
+    @Test
+    void stallBeforeClosureIsOutsideTheMsptSampleAndInsideTheWallSpan() {
+        MeasurementWindow window = new MeasurementWindow(0, 1_000_000_000L);
+        complete(window, 0, 10_000_000L);
+        complete(window, 50_000_000L, 10_000_000L);
+        assertFalse(window.isClosed());
+        assertEquals(2, window.stats().snapshot().count());
+
+        boolean closed = window.begin(5_000_000_000L);
+        window.end(5_000_010_000L);
+        assertTrue(closed);
+        assertEquals(2, window.stats().snapshot().count());
+        assertEquals(10.0, window.stats().snapshot().maxMspt(), 1.0e-6);
+        assertEquals(0, window.stats().snapshot().overBudget());
+        assertEquals(60, window.elapsedMillis());
+        assertEquals(5000, window.wallMillis());
+        assertEquals(4000, window.overshootMillis());
+        assertEquals(20.0, window.stats().snapshot().ticksPerSecond(), 1.0e-6);
+        assertEquals(0.4, window.effectiveTicksPerSecond(), 1.0e-9);
+        assertEquals(0L, window.openedAtNanos());
+        assertEquals(1_000_000_000L, window.deadlineNanos());
+        assertEquals(60_000_000L, window.lastRecordedEndNanos());
+        assertEquals(5_000_000_000L, window.closedAtNanos());
     }
 
     @Test

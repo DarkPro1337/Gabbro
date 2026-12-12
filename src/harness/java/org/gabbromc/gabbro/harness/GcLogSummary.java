@@ -4,9 +4,13 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Totals from JDK unified GC logs. Pause lines are the only events counted. */
+/**
+ * Totals from JDK unified GC logs. Only a completed {@code [gc]} pause line counts.
+ * {@code [gc,start]} and {@code [gc,phases]} lines are not added to the parent pause.
+ */
 public final class GcLogSummary {
-    private static final Pattern PAUSE_MS = Pattern.compile("(\\d+(?:\\.\\d+)?)ms");
+    private static final Pattern COMPLETED_PAUSE = Pattern.compile(
+            "\\[gc\\s*\\].*\\bGC\\(\\d+\\) Pause\\b.*?(\\d+(?:\\.\\d+)?)ms\\s*$");
     private static final Pattern UPTIME = Pattern.compile("\\[(\\d+(?:\\.\\d+)?)s\\]");
 
     private int pauses;
@@ -22,29 +26,23 @@ public final class GcLogSummary {
 
     public static GcLogSummary parse(String log, double fromSeconds, double toSeconds) {
         GcLogSummary summary = new GcLogSummary();
-        if (log == null || log.isBlank()) {
+        if (log == null || log.isEmpty()) {
             return summary;
         }
         for (String line : log.split("\\R")) {
-            if (!line.contains("Pause")) {
+            Matcher pause = COMPLETED_PAUSE.matcher(line);
+            if (!pause.find()) {
                 continue;
             }
             double uptime = uptimeSeconds(line);
             if (Double.isNaN(uptime) || uptime < fromSeconds || uptime > toSeconds) {
                 continue;
             }
-            Matcher matcher = PAUSE_MS.matcher(line);
-            double last = -1;
-            while (matcher.find()) {
-                last = Double.parseDouble(matcher.group(1));
-            }
-            if (last < 0) {
-                continue;
-            }
+            double duration = Double.parseDouble(pause.group(1));
             summary.pauses++;
-            summary.totalPauseMs += last;
-            if (last > summary.maxPauseMs) {
-                summary.maxPauseMs = last;
+            summary.totalPauseMs += duration;
+            if (duration > summary.maxPauseMs) {
+                summary.maxPauseMs = duration;
             }
         }
         return summary;
@@ -70,12 +68,33 @@ public final class GcLogSummary {
         return maxPauseMs;
     }
 
-    public static String report(String log, String fromSeconds, String toSeconds) {
-        GcLogSummary summary = parse(log, Double.parseDouble(fromSeconds), Double.parseDouble(toSeconds));
+    /**
+     * @param availability {@code present}, {@code missing}, or {@code unreadable}
+     * @return three tokens: pause count, total milliseconds, max milliseconds.
+     *         Missing and unreadable logs are {@code unavailable}, not zero pauses.
+     */
+    public static String report(String availability, String log, String fromSeconds, String toSeconds) {
+        if ("missing".equals(availability) || "unreadable".equals(availability)) {
+            return "unavailable unavailable unavailable";
+        }
+        if (!"present".equals(availability)) {
+            throw new IllegalArgumentException("GC log availability must be present, missing, or unreadable");
+        }
+        double from = parseBound(fromSeconds, "GC window start");
+        double to = parseBound(toSeconds, "GC window end");
+        GcLogSummary summary = parse(log, from, to);
         return summary.pauses
                 + " "
                 + String.format(Locale.ROOT, "%.3f", summary.totalPauseMs)
                 + " "
                 + String.format(Locale.ROOT, "%.3f", summary.maxPauseMs);
+    }
+
+    private static double parseBound(String raw, String name) {
+        try {
+            return Double.parseDouble(raw);
+        } catch (NumberFormatException | NullPointerException exception) {
+            throw new IllegalArgumentException(name + " is not a number");
+        }
     }
 }
