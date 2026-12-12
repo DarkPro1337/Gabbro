@@ -119,7 +119,7 @@ The same layout by hand, from a directory that contains `fabric-server-launch.ja
 
 ## Manual client check
 
-One unmodified BTA 8.0.1 client has joined a loopback Gabbro server. Connection, movement, chunk traffic, chat, and a clean `stop` are recorded in `docs/benchmarks/m2.1-findings.md`. A placed block has not been checked after a restart. The restart steps are in `docs/benchmarks/methodology.md`. The connection steps are:
+One unmodified BTA 8.0.1 client has joined a loopback Gabbro server. Connection, movement, chunk traffic, chat, disconnect, and a clean `stop` are recorded in `docs/benchmarks/m2.1-findings.md`. A white wood plank placed at (-7, 128, 51) was still there after a restart of that disposable world, as were operator status and the compass. The connection steps are:
 
 1. Start Gabbro with `--offline`, `server-ip=127.0.0.1`, and a chosen port. Do not put Gabbro on a client.
 2. Launch an unmodified BTA 8.0.1 client. Do not use a Fabric/Babric client instance for this check.
@@ -138,13 +138,13 @@ One unmodified BTA 8.0.1 client has joined a loopback Gabbro server. Connection,
 
 The large maximums are single ticks. On these smoke runs the maximum is the final `doTick()`, which contains the stop command, and that tick is outside the entry intervals. They are not startup ticks and they are not a performance comparison.
 
-JDK 17 is installed. `smokeTest` on Temurin 17.0.21.1 completed as a lifecycle run, and a five-second `profile diagnostic 1 5` completed on that same runtime. The connected-player profile ran on Temurin 21 and has not been repeated on Java 17. Client connection is recorded in `docs/benchmarks/m2.1-findings.md`. A restart check of a placed block, on a new disposable world, is still open. Do not restart session `20261212T173303754Z-2ceb1429`.
+JDK 17 is installed. `smokeTest` on Temurin 17.0.21.1 completed as a lifecycle run, and a five-second `profile diagnostic 1 5` completed on that same runtime. The connected-player profile ran on Temurin 21 and has not been repeated on Java 17. Client connection and the placed-block restart are recorded in `docs/benchmarks/m2.1-findings.md`.
 
 The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, three Gabbro windows had a mean `doTick()` of 0.305–0.350 ms. That spread is preliminary evidence from those three runs. It is not a regression threshold and it is not a comparison with the original server. No performance patch is included. The measurement contract, including wall-clock closure and session retention, is `docs/benchmarks/methodology.md`.
 
 ## Current limits
 
-- An unmodified BTA client has connected once. A placed block has not been confirmed after restart. See `docs/benchmarks/m2.1-findings.md`.
+- An unmodified BTA client has connected, disconnected, and a placed white wood plank persisted across a restart. See `docs/benchmarks/m2.1-findings.md`.
 - JDK 17 has run `smokeTest` and one five-second profile probe. The connected-player workloads have not been run on JDK 17.
 - The 15 Java 21 class files in the pinned JAR are under `net.minecraft.datagen`, and no other class in the JAR references that package. That is not a Java 17 runtime test.
 - Decompiled sources under `upstream/decompiled/8.0.1` are a reference. The Vineflower tree has 1,210 `net.minecraft` Java files. The JAR has 1,447 `net.minecraft` class files. Where they disagree, the JAR is authoritative.

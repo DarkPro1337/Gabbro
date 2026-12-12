@@ -172,7 +172,7 @@ stop
 
 ## Where the task lives
 
-`benchmark` is still the Gradle task. It checks the upstream JAR, the Babric zip, and the Gabbro JAR, then runs `org.gabbromc.gabbro.harness.bench.BenchmarkDriver`. Process startup, the session directory, the fixture, the lock, and result validation live in that driver. Smoke launches and the verification tasks stay in `build.gradle.kts`. Further extraction of those tasks is remaining work under issue #7, not part of this measurement change.
+`benchmark` is still the Gradle task. It checks the upstream JAR, the Babric zip, and the Gabbro JAR, then runs `org.gabbromc.gabbro.harness.bench.BenchmarkDriver`. Process startup, the session directory, the fixture, the lock, and result validation live in that driver. Smoke launches and the verification tasks stay in `build.gradle.kts`. That split is the accepted scope. It does not leave the benchmark-orchestration criteria unfinished.
 
 ## JFR
 
