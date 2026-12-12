@@ -107,8 +107,27 @@ public final class SessionManifest {
             if (BenchmarkConfig.parseRunCount(properties.getProperty("runs")) != 1) {
                 throw new IllegalArgumentException("an interactive session uses one JVM");
             }
+        } else if (mode.equals("manual")) {
+            if (!warmup.equals("unscheduled") || !measure.equals("unscheduled")) {
+                throw new IllegalArgumentException("a manual session arms windows from the console");
+            }
+            if (!windows.equals("none")) {
+                throw new IllegalArgumentException("a manual session does not schedule windows");
+            }
+            if (!configs.equals("gabbro")) {
+                throw new IllegalArgumentException("a manual session runs only gabbro");
+            }
+            if (!scenario.equals("warm") && !scenario.equals("cold")) {
+                throw new IllegalArgumentException("a manual session uses one scenario");
+            }
+            if (BenchmarkConfig.parseRunCount(properties.getProperty("runs")) != 1) {
+                throw new IllegalArgumentException("a manual session uses one JVM");
+            }
+            if (!jfr.equals("false")) {
+                throw new IllegalArgumentException("a manual session starts JFR with jcmd");
+            }
         } else {
-            throw new IllegalArgumentException("session mode must be formal or interactive");
+            throw new IllegalArgumentException("session mode must be formal, interactive, or manual");
         }
         parseNonNegative(properties.getProperty("fixtureSetupMs").trim(), "fixtureSetupMs");
         String fixture = properties.getProperty("fixture").trim();

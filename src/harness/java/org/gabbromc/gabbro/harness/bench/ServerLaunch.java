@@ -69,10 +69,10 @@ final class ServerLaunch {
             long readyAt = awaitReady(process, logFile, startedAt);
             long startupMs = millis(readyAt - startedAt);
             List<Span> spans = switch (kind) {
-                case PLAIN -> List.of(plainSpan(process, logFile, readyAt, warmupSeconds, measureSeconds));
-                case SETTLE -> List.of(settleSpan(process, logFile, readyAt, measureSeconds));
-                case GABBRO -> List.of(gabbroSpan(process, logFile, readyAt, warmupSeconds, measureSeconds));
-                case INTERACTIVE -> interactiveSpans(process, stdin, logFile, windows);
+                case PLAIN -> List.of(plainSpan(process, logFile, startedAt, readyAt, warmupSeconds, measureSeconds));
+                case SETTLE -> List.of(settleSpan(process, logFile, startedAt, readyAt, measureSeconds));
+                case GABBRO -> List.of(gabbroSpan(process, logFile, startedAt, readyAt, warmupSeconds, measureSeconds));
+                case INTERACTIVE -> interactiveSpans(process, stdin, logFile, windows, startedAt);
             };
             long stopSent = System.nanoTime();
             writeLine(stdin, "stop");
@@ -96,27 +96,66 @@ final class ServerLaunch {
         }
     }
 
-    private static Span plainSpan(Process process, Path logFile, long readyAt, long warmupSeconds, long measureSeconds)
-            throws InterruptedException {
+    static Observation runManual(Path workDir, List<String> command) throws InterruptedException {
+        Path logFile = workDir.resolve("logs/latest.log");
+        resetLogs(logFile, workDir.resolve("logs/stdout.log"), workDir.resolve("logs/stderr.log"));
+        Process process = null;
+        long startedAt = System.nanoTime();
+        try {
+            process = new ProcessBuilder(command)
+                    .directory(workDir.toFile())
+                    .inheritIO()
+                    .start();
+            active = process;
+            System.out.println("GABBRO_PROFILE pid=" + process.pid() + " address=127.0.0.1 directory=" + workDir);
+            System.out.flush();
+            int exit = process.waitFor();
+            long shutdownMs = millis(System.nanoTime() - startedAt);
+            String logText = BenchmarkFiles.read(logFile);
+            return new Observation(exit, 0, shutdownMs, List.of(), logText, logFile);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw failed(logFile, "Benchmark run was interrupted");
+        } catch (IOException exception) {
+            throw failed(logFile, "Server process could not be controlled: " + exception.getMessage());
+        } finally {
+            destroy(process);
+            if (active == process) {
+                active = null;
+            }
+        }
+    }
+
+    private static Span plainSpan(
+            Process process,
+            Path logFile,
+            long startedAt,
+            long readyAt,
+            long warmupSeconds,
+            long measureSeconds) throws InterruptedException {
         long warmupMillis = TimeUnit.SECONDS.toMillis(warmupSeconds);
         long totalMillis = TimeUnit.SECONDS.toMillis(Math.addExact(warmupSeconds, measureSeconds));
         hold(process, logFile, readyAt, warmupMillis, "Server exited before the idle hold finished");
         long warmupMs = millis(System.nanoTime() - readyAt);
         hold(process, logFile, readyAt, totalMillis, "Server exited before the idle hold finished");
         long measurementMs = Math.max(0L, millis(System.nanoTime() - readyAt) - warmupMs);
-        return new Span(1, warmupMs, measurementMs);
+        long openOffsetMs = millis(readyAt - startedAt) + warmupMs;
+        return new Span(1, warmupMs, measurementMs, openOffsetMs, openOffsetMs + measurementMs);
     }
 
-    private static Span settleSpan(Process process, Path logFile, long readyAt, long settleSeconds)
+    private static Span settleSpan(Process process, Path logFile, long startedAt, long readyAt, long settleSeconds)
             throws InterruptedException {
         long settleMillis = TimeUnit.SECONDS.toMillis(settleSeconds);
         hold(process, logFile, readyAt, settleMillis, "Server exited before the fixture settle finished");
-        return new Span(1, 0, millis(System.nanoTime() - readyAt));
+        long measurementMs = millis(System.nanoTime() - readyAt);
+        long openOffsetMs = millis(readyAt - startedAt);
+        return new Span(1, 0, measurementMs, openOffsetMs, openOffsetMs + measurementMs);
     }
 
     private static Span gabbroSpan(
             Process process,
             Path logFile,
+            long startedAt,
             long readyAt,
             long warmupSeconds,
             long measureSeconds) throws InterruptedException {
@@ -124,19 +163,21 @@ final class ServerLaunch {
         String readyLog = BenchmarkFiles.read(logFile);
         long measurementStart;
         long warmupMs;
-        if (BenchmarkFiles.count(readyLog, "GABBRO_BENCH_OPEN") >= 1) {
+        long openAt;
+        if (BenchEvents.count(readyLog, BenchEvents.OPEN) >= 1) {
             warmupMs = 0L;
             measurementStart = readyAt;
+            openAt = readyAt;
         } else {
             awaitMarker(
                     process,
                     logFile,
                     readyAt,
                     deadlineNanos,
-                    text -> BenchmarkFiles.count(text, "GABBRO_BENCH_OPEN") >= 1,
+                    text -> BenchEvents.count(text, BenchEvents.OPEN) >= 1,
                     "Server exited before the benchmark window opened",
                     "Benchmark window did not open");
-            long openAt = System.nanoTime();
+            openAt = System.nanoTime();
             warmupMs = millis(openAt - readyAt);
             measurementStart = openAt;
         }
@@ -145,26 +186,28 @@ final class ServerLaunch {
                 logFile,
                 readyAt,
                 deadlineNanos,
-                text -> BenchmarkFiles.count(text, "GABBRO_BENCH ") >= 1,
+                text -> BenchEvents.count(text, BenchEvents.BENCH) >= 1,
                 "Server exited before the benchmark window closed",
                 "Benchmark window did not close");
-        long measurementMs = millis(System.nanoTime() - measurementStart);
-        return new Span(1, warmupMs, measurementMs);
+        long closeAt = System.nanoTime();
+        long measurementMs = millis(closeAt - measurementStart);
+        return new Span(1, warmupMs, measurementMs, millis(openAt - startedAt), millis(closeAt - startedAt));
     }
 
     private static List<Span> interactiveSpans(
             Process process,
             BufferedWriter stdin,
             Path logFile,
-            List<long[]> windows) throws InterruptedException, IOException {
+            List<long[]> windows,
+            long startedAt) throws InterruptedException, IOException {
         List<Span> spans = new ArrayList<>();
         for (int index = 0; index < windows.size(); index++) {
             long warmupSeconds = windows.get(index)[0];
             long measureSeconds = windows.get(index)[1];
             String before = BenchmarkFiles.read(logFile);
-            int opens = BenchmarkFiles.count(before, "GABBRO_BENCH_OPEN");
-            int closed = BenchmarkFiles.count(before, "GABBRO_BENCH ");
-            int rejected = BenchmarkFiles.count(before, "GABBRO_BENCH_REJECTED");
+            int opens = BenchEvents.count(before, BenchEvents.OPEN);
+            int closed = BenchEvents.count(before, BenchEvents.BENCH);
+            int rejected = BenchEvents.count(before, BenchEvents.REJECTED);
             long commandAt = System.nanoTime();
             writeLine(stdin, "gabbro-bench window " + warmupSeconds + " " + measureSeconds);
             long limit = TimeUnit.SECONDS.toNanos(Math.addExact(Math.addExact(warmupSeconds, measureSeconds), 60L));
@@ -174,10 +217,10 @@ final class ServerLaunch {
                     commandAt,
                     limit,
                     text -> {
-                        if (BenchmarkFiles.count(text, "GABBRO_BENCH_REJECTED") > rejected) {
+                        if (BenchEvents.count(text, BenchEvents.REJECTED) > rejected) {
                             throw failed(logFile, "Benchmark command was rejected");
                         }
-                        return BenchmarkFiles.count(text, "GABBRO_BENCH_OPEN") > opens;
+                        return BenchEvents.count(text, BenchEvents.OPEN) > opens;
                     },
                     "Server exited before the benchmark window opened",
                     "Benchmark window did not open");
@@ -187,10 +230,16 @@ final class ServerLaunch {
                     logFile,
                     commandAt,
                     limit,
-                    text -> BenchmarkFiles.count(text, "GABBRO_BENCH ") > closed,
+                    text -> BenchEvents.count(text, BenchEvents.BENCH) > closed,
                     "Server exited before the benchmark window closed",
                     "Benchmark window did not close");
-            spans.add(new Span(index + 1, millis(openAt - commandAt), millis(System.nanoTime() - openAt)));
+            long closeAt = System.nanoTime();
+            spans.add(new Span(
+                    index + 1,
+                    millis(openAt - commandAt),
+                    millis(closeAt - openAt),
+                    millis(openAt - startedAt),
+                    millis(closeAt - startedAt)));
         }
         return spans;
     }
@@ -295,6 +344,23 @@ final class ServerLaunch {
         }
     }
 
+    static void bind(Process process) {
+        active = process;
+    }
+
+    static void stopActive() {
+        Process process = active;
+        destroy(process);
+        if (process != null && !process.isAlive()) {
+            active = null;
+        }
+    }
+
+    static boolean serverRunning() {
+        Process process = active;
+        return process != null && process.isAlive();
+    }
+
     private static void destroy(Process process) {
         if (process == null || !process.isAlive()) {
             return;
@@ -303,11 +369,24 @@ final class ServerLaunch {
         try {
             if (!process.waitFor(5, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                process.waitFor(5, TimeUnit.SECONDS);
+                if (!process.waitFor(5, TimeUnit.SECONDS) && process.isAlive()) {
+                    throw new IllegalStateException("Server process is still running");
+                }
             }
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
             process.destroyForcibly();
+            try {
+                if (!process.waitFor(5, TimeUnit.SECONDS) && process.isAlive()) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Server process is still running");
+                }
+            } catch (InterruptedException again) {
+                Thread.currentThread().interrupt();
+                if (process.isAlive()) {
+                    throw new IllegalStateException("Server process is still running");
+                }
+            }
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -322,11 +401,15 @@ final class ServerLaunch {
         final int index;
         final long warmupMs;
         final long measurementMs;
+        final long openOffsetMs;
+        final long closeOffsetMs;
 
-        Span(int index, long warmupMs, long measurementMs) {
+        Span(int index, long warmupMs, long measurementMs, long openOffsetMs, long closeOffsetMs) {
             this.index = index;
             this.warmupMs = warmupMs;
             this.measurementMs = measurementMs;
+            this.openOffsetMs = openOffsetMs;
+            this.closeOffsetMs = closeOffsetMs;
         }
     }
 

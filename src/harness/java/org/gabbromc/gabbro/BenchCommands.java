@@ -1,6 +1,5 @@
 package org.gabbromc.gabbro;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -12,19 +11,27 @@ public final class BenchCommands {
     }
 
     /**
-     * Removes every bench command from {@code commands}, preserving order and leaving other lines.
+     * Removes bench commands from {@code commands} into {@code claimed}. Returns how many were
+     * removed. When none match, this allocates nothing. A full buffer stops early and leaves
+     * the rest queued for the next call.
      */
-    public static List<String> drain(List<String> commands) {
-        List<String> claimed = new ArrayList<>();
+    public static int drain(List<String> commands, String[] claimed) {
+        if (claimed == null || claimed.length == 0) {
+            throw new IllegalArgumentException("claim buffer is missing");
+        }
+        int taken = 0;
         int index = 0;
         while (index < commands.size()) {
             if (matches(commands.get(index))) {
-                claimed.add(commands.remove(index));
+                if (taken == claimed.length) {
+                    return taken;
+                }
+                claimed[taken++] = commands.remove(index);
             } else {
                 index++;
             }
         }
-        return claimed;
+        return taken;
     }
 
     public static boolean matches(String command) {

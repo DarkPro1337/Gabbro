@@ -174,16 +174,13 @@ final class BenchmarkFiles {
                     .directory(directory.toFile())
                     .redirectErrorStream(true)
                     .start();
-            String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
+            String text = capture(process, timeoutSeconds);
+            if (text == null || process.exitValue() != 0) {
                 return null;
             }
-            return process.exitValue() == 0 ? text.trim() : null;
+            return text.trim();
         } catch (Exception exception) {
-            if (process != null) {
-                process.destroyForcibly();
-            }
+            stop(process);
             return null;
         }
     }
@@ -191,19 +188,61 @@ final class BenchmarkFiles {
     static String javaVersion(Path javaExecutable) {
         Process process = null;
         try {
-            process = new ProcessBuilder(javaExecutable.toString(), "-version").start();
-            String text = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!process.waitFor(15, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
+            process = new ProcessBuilder(javaExecutable.toString(), "-version")
+                    .redirectErrorStream(true)
+                    .start();
+            String text = capture(process, 15);
+            if (text == null) {
                 return "unavailable";
             }
             String line = text.lines().findFirst().orElse("");
             return sanitize(line);
         } catch (Exception exception) {
-            if (process != null) {
-                process.destroyForcibly();
-            }
+            stop(process);
             return "unavailable";
+        }
+    }
+
+    /**
+     * Reads process output on another thread so {@code waitFor} can time out while the child
+     * is still running. A blocking read of the whole stream would wait until the child closed
+     * its output, and the timeout would never run.
+     */
+    static String capture(Process process, long timeoutSeconds) throws InterruptedException {
+        StringBuilder output = new StringBuilder();
+        Thread reader = new Thread(() -> {
+            try (InputStream input = process.getInputStream()) {
+                output.append(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            } catch (IOException exception) {
+                // The process is being stopped, or the stream has already closed.
+            }
+        }, "gabbro-process-read");
+        reader.setDaemon(true);
+        reader.start();
+        try {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                stop(process);
+                reader.join(1_000);
+                return null;
+            }
+            reader.join(5_000);
+            return output.toString();
+        } catch (InterruptedException exception) {
+            stop(process);
+            Thread.currentThread().interrupt();
+            throw exception;
+        }
+    }
+
+    static void stop(Process process) {
+        if (process == null || !process.isAlive()) {
+            return;
+        }
+        process.destroyForcibly();
+        try {
+            process.waitFor(5, TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
         }
     }
 

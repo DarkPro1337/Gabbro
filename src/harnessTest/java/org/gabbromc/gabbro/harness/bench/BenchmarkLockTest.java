@@ -9,10 +9,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 class BenchmarkLockTest {
     @Test
-    void aSecondInvocationWaitsInsteadOfStarting(@TempDir Path directory) {
+    void aSecondInvocationStopsInsteadOfWaiting(@TempDir Path directory) {
         Path lock = directory.resolve("benchmark.lock");
         try (BenchmarkLock first = BenchmarkLock.acquire(lock)) {
             IllegalStateException busy = assertThrows(IllegalStateException.class, () -> BenchmarkLock.acquire(lock));
+            assertTrue(busy.getMessage().contains("stops instead of waiting"));
             assertTrue(busy.getMessage().contains("sequential"));
             assertTrue(first != null);
         }

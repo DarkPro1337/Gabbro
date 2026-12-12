@@ -56,6 +56,43 @@ public final class BenchmarkConfig {
             String configsSupplied,
             String windowsRaw,
             String windowsSupplied) {
+        return resolve(
+                warmupRaw,
+                warmupSupplied,
+                measureRaw,
+                measureSupplied,
+                runsRaw,
+                runsSupplied,
+                scenarioRaw,
+                scenarioSupplied,
+                jfrRaw,
+                jfrSupplied,
+                configsRaw,
+                configsSupplied,
+                windowsRaw,
+                windowsSupplied,
+                "false",
+                "no");
+    }
+
+    public static String resolve(
+            String warmupRaw,
+            String warmupSupplied,
+            String measureRaw,
+            String measureSupplied,
+            String runsRaw,
+            String runsSupplied,
+            String scenarioRaw,
+            String scenarioSupplied,
+            String jfrRaw,
+            String jfrSupplied,
+            String configsRaw,
+            String configsSupplied,
+            String windowsRaw,
+            String windowsSupplied,
+            String manualRaw,
+            String manualSupplied) {
+        boolean manual = manual(manualRaw, manualSupplied);
         long warmupSeconds = seconds(warmupRaw, warmupSupplied, "gabbro.bench.warmup", 60, 0, DurationLimits.MAX_SECONDS);
         long measureSeconds = seconds(measureRaw, measureSupplied, "gabbro.bench.measure", 120, 1, DurationLimits.MAX_SECONDS);
         int runs = runs(runsRaw, runsSupplied);
@@ -71,7 +108,29 @@ public final class BenchmarkConfig {
                 warmupSupplied.equals("yes"),
                 measureSupplied.equals("yes"));
         DurationLimits.requireNanosSum(warmupSeconds, measureSeconds);
-        String mode = windows.equals("none") ? "formal" : "interactive";
+        if (manual) {
+            if (!windows.equals("none")) {
+                throw new IllegalArgumentException("a manual session does not schedule gabbro.bench.windows");
+            }
+            if (jfr) {
+                throw new IllegalArgumentException("a manual session starts JFR with jcmd, not gabbro.bench.jfr");
+            }
+            if (!configs.equals("gabbro")) {
+                throw new IllegalArgumentException("a manual session runs only gabbro");
+            }
+            if (runs != 1) {
+                throw new IllegalArgumentException("a manual session uses one JVM, so gabbro.bench.runs must be 1");
+            }
+            if (!scenario.equals("warm") && !scenario.equals("cold")) {
+                throw new IllegalArgumentException("a manual session uses one scenario, warm or cold");
+            }
+            if (warmupSupplied.equals("yes") || measureSupplied.equals("yes")) {
+                throw new IllegalArgumentException("a manual session arms windows from the console");
+            }
+            warmupSeconds = 0;
+            measureSeconds = 0;
+        }
+        String mode = manual ? "manual" : windows.equals("none") ? "formal" : "interactive";
         return "warmupSeconds=" + warmupSeconds + "\n"
                 + "measureSeconds=" + measureSeconds + "\n"
                 + "runs=" + runs + "\n"
@@ -79,7 +138,24 @@ public final class BenchmarkConfig {
                 + "jfr=" + jfr + "\n"
                 + "configs=" + configs + "\n"
                 + "mode=" + mode + "\n"
-                + "windows=" + windows + "\n";
+                + "windows=" + windows + "\n"
+                + "manual=" + manual + "\n";
+    }
+
+    private static boolean manual(String raw, String supplied) {
+        if (supplied.equals("no")) {
+            return false;
+        }
+        if (!supplied.equals("yes")) {
+            throw new IllegalArgumentException("gabbro.bench.manual presence must be yes or no");
+        }
+        if ("true".equals(raw)) {
+            return true;
+        }
+        if ("false".equals(raw)) {
+            return false;
+        }
+        throw new IllegalArgumentException("gabbro.bench.manual must be true or false");
     }
 
     public static int parseRunCount(String raw) {

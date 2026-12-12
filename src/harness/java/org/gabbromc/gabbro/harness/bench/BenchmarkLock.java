@@ -8,7 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
-/** Exclusive lock for one benchmark invocation. The OS releases it when the process exits. */
+/**
+ * Exclusive lock for one benchmark invocation. A second invocation fails immediately.
+ * The operating system releases the lock when this process exits, including after an
+ * uncatchable kill that does not run shutdown hooks. That release does not stop a server
+ * the driver was unable to destroy.
+ */
 public final class BenchmarkLock implements AutoCloseable {
     private final FileChannel channel;
     private final FileLock lock;
@@ -67,7 +72,7 @@ public final class BenchmarkLock implements AutoCloseable {
         return new IllegalStateException(
                 "Another benchmark process holds "
                         + path
-                        + ". Wait for it to finish. Benchmark runs are sequential.");
+                        + ". This invocation stops instead of waiting. Benchmark runs are sequential.");
     }
 
     private static void closeQuietly(FileChannel channel) {

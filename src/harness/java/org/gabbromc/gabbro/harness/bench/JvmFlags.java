@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * Pinned benchmark JVM flags. Formal Gabbro runs add the automatic window properties.
- * Interactive runs omit those properties so the server does not arm a window at startup.
+ * Interactive and manual runs omit those properties so the server does not arm a window at startup.
  */
 public final class JvmFlags {
     static final String JFR =

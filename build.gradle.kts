@@ -764,7 +764,7 @@ tasks.register<JavaExec>("benchmark") {
                 "--game-version",
                 requireProperty(upstreamProperties, "version"),
             )
-            for (name in listOf("warmup", "measure", "runs", "scenario", "jfr", "configs", "windows")) {
+            for (name in listOf("warmup", "measure", "runs", "scenario", "jfr", "configs", "windows", "manual")) {
                 val supplied = suppliedProperty("gabbro.bench.$name")
                 arguments += "--$name-raw"
                 arguments += supplied.first
@@ -772,6 +772,41 @@ tasks.register<JavaExec>("benchmark") {
                 arguments += supplied.second
             }
             return arguments
+        }
+    })
+}
+
+tasks.register<JavaExec>("profileSession") {
+    group = "gabbro"
+    description = "Starts one loopback Gabbro server and leaves measurement windows to the console."
+    dependsOn(verifyBabric, gabbroJar, "compileHarnessJava")
+    classpath = harnessSource.runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.harness.bench.BenchmarkDriver")
+    workingDir = rootDir
+    javaLauncher.set(serverLauncher)
+    standardInput = System.`in`
+    outputs.upToDateWhen { false }
+    argumentProviders.add(object : CommandLineArgumentProvider {
+        override fun asArguments(): Iterable<String> {
+            val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+            val gabbro = gabbroJar.get().archiveFile.get().asFile
+            return listOf(
+                "--project-dir", rootDir.absolutePath,
+                "--java", javaExecutable.absolutePath,
+                "--upstream-jar", upstreamJar.asFile.absolutePath,
+                "--babric-zip", babricZip.asFile.absolutePath,
+                "--gabbro-jar", gabbro.absolutePath,
+                "--mod-version", version.toString(),
+                "--game-version", requireProperty(upstreamProperties, "version"),
+                "--warmup-raw", "0", "--warmup-supplied", "no",
+                "--measure-raw", "0", "--measure-supplied", "no",
+                "--runs-raw", "1", "--runs-supplied", "yes",
+                "--scenario-raw", "warm", "--scenario-supplied", "yes",
+                "--jfr-raw", "false", "--jfr-supplied", "yes",
+                "--configs-raw", "gabbro", "--configs-supplied", "yes",
+                "--windows-raw", "0", "--windows-supplied", "no",
+                "--manual-raw", "true", "--manual-supplied", "yes",
+            )
         }
     })
 }

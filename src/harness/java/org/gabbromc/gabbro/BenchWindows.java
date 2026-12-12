@@ -1,7 +1,5 @@
 package org.gabbromc.gabbro;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -15,6 +13,8 @@ public final class BenchWindows {
     private long activeWarmupSeconds;
     private long activeMeasureSeconds;
     private int completed;
+    private String openMessage;
+    private String benchMessage;
 
     private BenchWindows(boolean automatic, MeasurementWindow active, long warmupSeconds, long measureSeconds) {
         this.automatic = automatic;
@@ -92,21 +92,36 @@ public final class BenchWindows {
                 + " index=" + (completed + 1);
     }
 
-    public List<String> onBegin(long now) {
+    /**
+     * @return how many messages this tick produced. Zero means no allocation and no log line.
+     */
+    public int onBegin(long now) {
+        openMessage = null;
+        benchMessage = null;
         if (active == null) {
-            return List.of();
+            return 0;
         }
         boolean closed = active.begin(now);
-        List<String> lines = new ArrayList<>();
+        int count = 0;
         if (active.announceOpen()) {
-            lines.add(openLine());
+            openMessage = openLine();
+            count++;
         }
         if (closed) {
-            lines.add(benchLine(active, automatic ? 0 : completed + 1));
+            benchMessage = benchLine(active, automatic ? 0 : completed + 1);
             completed++;
             active = null;
+            count++;
         }
-        return lines;
+        return count;
+    }
+
+    public String openMessage() {
+        return openMessage;
+    }
+
+    public String benchMessage() {
+        return benchMessage;
     }
 
     public void onEnd(long now) {

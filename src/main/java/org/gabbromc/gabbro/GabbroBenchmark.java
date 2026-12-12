@@ -13,8 +13,16 @@ public final class GabbroBenchmark {
     }
 
     public static void onBegin(long now) {
-        for (String line : WINDOWS.onBegin(now)) {
-            GabbroServer.LOGGER.info(line);
+        if (WINDOWS.onBegin(now) == 0) {
+            return;
+        }
+        String open = WINDOWS.openMessage();
+        if (open != null) {
+            GabbroServer.LOGGER.info(open);
+        }
+        String bench = WINDOWS.benchMessage();
+        if (bench != null) {
+            GabbroServer.LOGGER.info(bench);
         }
     }
 

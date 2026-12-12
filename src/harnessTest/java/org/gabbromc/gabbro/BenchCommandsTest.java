@@ -37,19 +37,23 @@ class BenchCommandsTest {
                 "gabbro-bench window 0 10",
                 "stop",
                 "/gabbro-bench status"));
-        assertEquals(
-                List.of("gabbro-bench window 0 10", "/gabbro-bench status"),
-                BenchCommands.drain(commands));
+        String[] claimed = new String[4];
+        assertEquals(2, BenchCommands.drain(commands, claimed));
+        assertEquals("gabbro-bench window 0 10", claimed[0]);
+        assertEquals("/gabbro-bench status", claimed[1]);
         assertEquals(List.of("say hi", "stop"), commands);
+        assertEquals(0, BenchCommands.drain(commands, claimed));
     }
 
     @Test
     void aSecondWindowInTheSameBatchIsRejected() {
         BenchWindows windows = BenchWindows.interactive();
-        List<String> claimed = BenchCommands.drain(new ArrayList<>(List.of(
+        List<String> commands = new ArrayList<>(List.of(
                 "gabbro-bench window 0 10",
-                "gabbro-bench window 0 10")));
-        assertTrue(BenchCommands.apply(windows, claimed.get(0)).startsWith("GABBRO_BENCH_ARMED"));
-        assertTrue(BenchCommands.apply(windows, claimed.get(1)).contains("reason=window-active"));
+                "gabbro-bench window 0 10"));
+        String[] claimed = new String[2];
+        assertEquals(2, BenchCommands.drain(commands, claimed));
+        assertTrue(BenchCommands.apply(windows, claimed[0]).startsWith("GABBRO_BENCH_ARMED"));
+        assertTrue(BenchCommands.apply(windows, claimed[1]).contains("reason=window-active"));
     }
 }

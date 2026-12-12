@@ -16,8 +16,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = MinecraftServer.class, remap = false)
 abstract class MinecraftServerMixin {
+    private static final int CLAIM_LIMIT = 32;
+
     @Shadow
     private List<ServerCommandEntry> commands;
+
+    private CommandTexts commandTexts;
+    private final String[] claimedCommands = new String[CLAIM_LIMIT];
 
     /**
      * Claims every queued {@code gabbro-bench} line before the game command parser runs.
@@ -30,12 +35,24 @@ abstract class MinecraftServerMixin {
         if (!GabbroServer.onServerThread()) {
             return;
         }
-        List<String> claimed;
         synchronized (commands) {
-            claimed = BenchCommands.drain(new CommandTexts(commands));
-        }
-        for (String command : claimed) {
-            GabbroServer.LOGGER.info(GabbroBenchmark.handleCommand(command));
+            if (commands.isEmpty()) {
+                return;
+            }
+            if (commandTexts == null) {
+                commandTexts = new CommandTexts(commands);
+            }
+            while (true) {
+                int taken = BenchCommands.drain(commandTexts, claimedCommands);
+                for (int index = 0; index < taken; index++) {
+                    String command = claimedCommands[index];
+                    claimedCommands[index] = null;
+                    GabbroServer.LOGGER.info(GabbroBenchmark.handleCommand(command));
+                }
+                if (taken < claimedCommands.length) {
+                    return;
+                }
+            }
         }
     }
 

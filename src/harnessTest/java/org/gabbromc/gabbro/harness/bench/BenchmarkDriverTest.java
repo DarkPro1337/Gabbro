@@ -49,7 +49,9 @@ class BenchmarkDriverTest {
                 "--configs-raw", "gabbro",
                 "--configs-supplied", "yes",
                 "--windows-raw", "0",
-                "--windows-supplied", "no"));
+                "--windows-supplied", "no",
+                "--manual-raw", "false",
+                "--manual-supplied", "no"));
         args.addAll(List.of(extra));
         return args.toArray(String[]::new);
     }

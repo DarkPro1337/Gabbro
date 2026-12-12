@@ -56,7 +56,9 @@ public final class BenchmarkDriver {
             "--configs-raw",
             "--configs-supplied",
             "--windows-raw",
-            "--windows-supplied");
+            "--windows-supplied",
+            "--manual-raw",
+            "--manual-supplied");
 
     private BenchmarkDriver() {
     }
@@ -87,7 +89,9 @@ public final class BenchmarkDriver {
         requireFile(options.babricZip, "Babric zip");
         requireFile(options.gabbroJar, "Gabbro JAR");
         Path lockPath = options.projectDir.resolve("run/benchmarks/benchmark.lock");
-        try (BenchmarkLock ignored = BenchmarkLock.acquire(lockPath)) {
+        BenchmarkLock lock = BenchmarkLock.acquire(lockPath);
+        boolean release = true;
+        try {
             log("Benchmark lock acquired " + lockPath);
             Session session = Session.open(options, settings);
             try {
@@ -95,6 +99,17 @@ public final class BenchmarkDriver {
             } catch (Exception failure) {
                 session.fail();
                 throw failure;
+            }
+        } finally {
+            try {
+                ServerLaunch.stopActive();
+            } catch (RuntimeException stopFailure) {
+                release = false;
+                throw stopFailure;
+            } finally {
+                if (release && !ServerLaunch.serverRunning()) {
+                    lock.close();
+                }
             }
         }
     }
@@ -169,6 +184,8 @@ public final class BenchmarkDriver {
         final String configsSupplied;
         final String windowsRaw;
         final String windowsSupplied;
+        final String manualRaw;
+        final String manualSupplied;
 
         private Options(Map<String, String> arguments) {
             projectDir = Path.of(required(arguments, "--project-dir")).toAbsolutePath().normalize();
@@ -192,6 +209,8 @@ public final class BenchmarkDriver {
             configsSupplied = presence(arguments, "--configs-supplied");
             windowsRaw = arguments.get("--windows-raw");
             windowsSupplied = presence(arguments, "--windows-supplied");
+            manualRaw = arguments.get("--manual-raw");
+            manualSupplied = presence(arguments, "--manual-supplied");
         }
 
         static Options from(Map<String, String> arguments) {
@@ -227,10 +246,12 @@ public final class BenchmarkDriver {
         final List<String> configList;
         final List<String> scenarios;
         final List<long[]> windowList;
+        final boolean manual;
 
         private Settings(Map<String, String> values) {
-            warmupSeconds = Long.parseLong(values.get("warmupSeconds"));
-            measureSeconds = Long.parseLong(values.get("measureSeconds"));
+            manual = Boolean.parseBoolean(values.get("manual"));
+            warmupSeconds = manual ? 0L : Long.parseLong(values.get("warmupSeconds"));
+            measureSeconds = manual ? 0L : Long.parseLong(values.get("measureSeconds"));
             runs = Integer.parseInt(values.get("runs"));
             scenario = values.get("scenario");
             jfr = Boolean.parseBoolean(values.get("jfr"));
@@ -262,7 +283,9 @@ public final class BenchmarkDriver {
                     options.configsRaw,
                     options.configsSupplied,
                     options.windowsRaw,
-                    options.windowsSupplied);
+                    options.windowsSupplied,
+                    options.manualRaw,
+                    options.manualSupplied);
             Map<String, String> values = new LinkedHashMap<>();
             for (String line : text.split("\\R")) {
                 int split = line.indexOf('=');
@@ -275,6 +298,10 @@ public final class BenchmarkDriver {
 
         boolean interactive() {
             return "interactive".equals(mode);
+        }
+
+        boolean manual() {
+            return manual;
         }
     }
 
@@ -401,12 +428,14 @@ public final class BenchmarkDriver {
                 worldCopyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - copyStart);
             }
             long setupMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - setupStart);
-            boolean automaticWindow = "gabbro".equals(config) && !settings.interactive();
+            boolean automaticWindow = "gabbro".equals(config) && !settings.interactive() && !settings.manual();
             List<String> command = command(config, serverPort, automaticWindow);
             log("Benchmark " + config + " " + scenario + " run " + run + " on " + HOST + ":" + serverPort);
             ServerLaunch.Observation observation;
             try {
-                if (settings.interactive()) {
+                if (settings.manual()) {
+                    observation = ServerLaunch.runManual(workDir, command);
+                } else if (settings.interactive()) {
                     observation = ServerLaunch.runInteractive(workDir, command, settings.windowList);
                 } else if ("gabbro".equals(config)) {
                     observation = ServerLaunch.runGabbro(workDir, command, settings.warmupSeconds, settings.measureSeconds);
@@ -441,16 +470,10 @@ public final class BenchmarkDriver {
                             serverPort,
                             options.modVersion,
                             options.gameVersion);
-                    int expected = settings.interactive() ? settings.windowList.size() : 1;
-                    if (BenchmarkFiles.count(logText, "GABBRO_BENCH_OPEN") != expected
-                            || BenchmarkFiles.count(logText, "GABBRO_BENCH ") != expected) {
-                        throw new IllegalStateException("The benchmark window count does not match the request");
-                    }
-                    int benchAt = logText.lastIndexOf("GABBRO_BENCH ");
-                    int shutdownAt = logText.lastIndexOf("GABBRO_SHUTDOWN_BEGIN");
-                    if (benchAt < 0 || shutdownAt < benchAt) {
-                        throw new IllegalStateException("The benchmark window did not close before shutdown");
-                    }
+                    int expected = settings.manual()
+                            ? BenchEvents.count(logText, BenchEvents.BENCH)
+                            : settings.interactive() ? settings.windowList.size() : 1;
+                    BenchEvents.requireOrder(logText, expected, settings.interactive() || settings.manual());
                 } else if ("babric".equals(config)) {
                     RunChecks.requirePlainBabric(Integer.toString(observation.exitCode), logText, HOST, serverPort);
                 } else {
@@ -521,7 +544,9 @@ public final class BenchmarkDriver {
                         + " warmupMs=" + result.warmupMs
                         + " measurementMs=" + result.measurementMs
                         + " shutdownMs=" + result.shutdownMs
-                        + " processingMs=" + result.processingMs);
+                        + " processingMs=" + result.processingMs
+                        + " openOffsetMs=" + observation.spans.get(index).openOffsetMs
+                        + " closeOffsetMs=" + observation.spans.get(index).closeOffsetMs);
                 log("Recorded " + resultFile);
             }
         }
@@ -536,12 +561,13 @@ public final class BenchmarkDriver {
             double from;
             double to;
             if (settings.interactive()) {
-                from = (result.startupMs + span.warmupMs) / 1000.0;
-                to = from + span.measurementMs / 1000.0;
+                double[] cut = GcCuts.interactive(span.openOffsetMs, span.closeOffsetMs);
+                from = cut[0];
+                to = cut[1];
             } else {
-                // Formal GC cuts stay on the configured offset from ready, not the observed phase split.
-                from = result.readyMs / 1000.0 + warmupSeconds;
-                to = from + measureSeconds;
+                double[] cut = GcCuts.formal(result.readyMs, warmupSeconds, measureSeconds);
+                from = cut[0];
+                to = cut[1];
             }
             String report = GcLogSummary.report(availability, gcText, Double.toString(from), Double.toString(to));
             String[] parts = report.split(" ");
@@ -554,7 +580,7 @@ public final class BenchmarkDriver {
         }
 
         private static void fillGabbro(RunResult result, String logText, int occurrence) {
-            String line = BenchmarkFiles.lineAt(logText, "GABBRO_BENCH ", occurrence);
+            String line = BenchEvents.benchLine(logText, occurrence);
             String index = BenchmarkFiles.optionalField(line, "index");
             int parsedIndex = index == null ? occurrence : Integer.parseInt(index);
             if (parsedIndex != occurrence || parsedIndex != result.windowIndex) {
@@ -748,8 +774,8 @@ public final class BenchmarkDriver {
                     + "babricSha256=" + babricSha + "\n"
                     + "jvmVersion=" + BenchmarkFiles.sanitize(jvmVersion) + "\n"
                     + "jvmArguments=" + BenchmarkFiles.sanitize(JvmFlags.manifestArguments(settings.jfr)) + "\n"
-                    + "warmupSeconds=" + (settings.interactive() ? "per-window" : Long.toString(settings.warmupSeconds)) + "\n"
-                    + "measureSeconds=" + (settings.interactive() ? "per-window" : Long.toString(settings.measureSeconds)) + "\n"
+                    + "warmupSeconds=" + scheduleText(settings, true) + "\n"
+                    + "measureSeconds=" + scheduleText(settings, false) + "\n"
                     + "runs=" + settings.runs + "\n"
                     + "scenario=" + settings.scenario + "\n"
                     + "jfr=" + settings.jfr + "\n"
@@ -764,6 +790,16 @@ public final class BenchmarkDriver {
                     + "fixture=" + fixtureName + "\n"
                     + "fixtureLevelDatSha256=" + fixtureHash + "\n";
             BenchmarkFiles.write(directory.resolve("manifest.properties"), SessionManifest.render(draft));
+        }
+
+        private static String scheduleText(Settings settings, boolean warmup) {
+            if (settings.manual()) {
+                return "unscheduled";
+            }
+            if (settings.interactive()) {
+                return "per-window";
+            }
+            return Long.toString(warmup ? settings.warmupSeconds : settings.measureSeconds);
         }
 
         private static String summaryName(Settings settings) {
