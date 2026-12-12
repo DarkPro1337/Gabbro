@@ -9,6 +9,7 @@ import net.minecraft.server.world.WorldServer;
 import net.minecraft.server.world.chunk.provider.ChunkProviderServer;
 import org.gabbromc.gabbro.GabbroServer;
 import org.gabbromc.gabbro.LoadedChunkLookupFlag;
+import org.gabbromc.gabbro.chunk.LoadedChunkConsistency;
 import org.gabbromc.gabbro.chunk.LoadedChunkTable;
 import org.gabbromc.gabbro.chunk.LoadedChunkView;
 import org.spongepowered.asm.mixin.Mixin;
@@ -146,6 +147,7 @@ abstract class ChunkProviderServerMixin implements LoadedChunkView {
     private void gabbro$unloadClear(Map<?, ?> map) {
         map.clear();
         gabbro$loaded.clear();
+        gabbro$check(map);
     }
 
     @Unique
@@ -176,6 +178,7 @@ abstract class ChunkProviderServerMixin implements LoadedChunkView {
             ChunkPos pos = (ChunkPos) key;
             gabbro$loaded.put(pos.x, pos.z, (Chunk) value);
         }
+        gabbro$check(map);
         return previous;
     }
 
@@ -186,6 +189,14 @@ abstract class ChunkProviderServerMixin implements LoadedChunkView {
             ChunkPos pos = (ChunkPos) key;
             gabbro$loaded.remove(pos.x, pos.z);
         }
+        gabbro$check(map);
         return previous;
+    }
+
+    @Unique
+    private void gabbro$check(Map<?, ?> map) {
+        if (LoadedChunkConsistency.enabled()) {
+            LoadedChunkConsistency.check(map, gabbro$loaded);
+        }
     }
 }

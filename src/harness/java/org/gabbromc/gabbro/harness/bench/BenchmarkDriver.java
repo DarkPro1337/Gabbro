@@ -467,7 +467,17 @@ public final class BenchmarkDriver {
             } catch (RuntimeException failure) {
                 throw explained(workDir.resolve("logs/latest.log"), failure);
             }
-            record(workDir, observation, scenario, config, run, serverPort, setupMs, runtimeSetupMs, worldCopyMs);
+            record(
+                    workDir,
+                    observation,
+                    scenario,
+                    config,
+                    run,
+                    serverPort,
+                    setupMs,
+                    runtimeSetupMs,
+                    worldCopyMs,
+                    profileDirectory);
         }
 
         private void record(
@@ -479,7 +489,8 @@ public final class BenchmarkDriver {
                 String serverPort,
                 long setupMs,
                 long runtimeSetupMs,
-                long worldCopyMs) {
+                long worldCopyMs,
+                Path profileDirectory) {
             long processingStart = System.nanoTime();
             Path logFile = observation.logFile;
             String logText = observation.logText;
@@ -491,7 +502,10 @@ public final class BenchmarkDriver {
                             HOST,
                             serverPort,
                             options.modVersion,
-                            options.gameVersion);
+                            options.gameVersion,
+                            Boolean.toString(settings.loadedChunkLookup));
+                    RunChecks.requireWorkloadFlags(
+                            profileDirectory, Boolean.toString(settings.loadedChunkLookup));
                     int expected = settings.manual()
                             ? BenchEvents.count(logText, BenchEvents.BENCH)
                             : settings.interactive() ? settings.windowList.size() : 1;
@@ -540,7 +554,9 @@ public final class BenchmarkDriver {
                 result.warmupSeconds = Long.toString(warmupSeconds);
                 result.measureSeconds = Long.toString(measureSeconds);
                 result.jfr = Boolean.toString(settings.jfr);
-                result.loadedChunkLookup = "gabbro".equals(config) && settings.loadedChunkLookup ? "true" : "false";
+                result.loadedChunkLookup = "gabbro".equals(config)
+                        ? RunChecks.effectiveLoadedChunkLookup(logText)
+                        : "false";
                 result.doneNs = doneNs;
                 fillGc(result, availability, gcText, warmupSeconds, measureSeconds, span);
                 if ("gabbro".equals(config)) {

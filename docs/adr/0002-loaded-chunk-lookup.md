@@ -38,9 +38,11 @@ Keep `chunkMap` as the stored collection. Add one `LoadedChunkTable` per `ChunkP
 
 `World.getChunk(TilePosc)`, `getChunkFromBlockCoords`, and `getChunkFromChunkCoords` return the indexed chunk on a hit and do not allocate a `ChunkPos`. A miss runs the original method, including load and generation. `isChunkLoaded(int, int)` and `isBlockLoaded(TilePosc)` answer from the index when the provider is the transformed server provider. `isBlockLoaded` still rejects positions outside `inBounds`.
 
-The stable id is `loaded-chunk-lookup`. The startup property is `gabbro.optimization.loaded-chunk-lookup`. Absent means false. The only accepted explicit values are `true` and `false`. Mixin applies both optimization mixins or neither, before the game runs. The flag is not read again and loaded classes are not rolled back.
+The stable id is `loaded-chunk-lookup`. The startup property is `gabbro.optimization.loaded-chunk-lookup`. Absent means false. The only accepted explicit values are `true` and `false`. The mixin plugin calls `select()` once and applies both optimization mixins or neither. `enabled()` returns that stored choice. A later change to the property does not retarget loaded classes, and startup logs and profile metadata read `enabled()` rather than the property.
 
-Startup logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true|false`. The first transformed provider also logs `applied=true`. Benchmark manifests, per-run results, and profile `workload.properties` record `loadedChunkLookup`. Flag-off Gabbro launches keep the previous JVM argument string. Flag-on Gabbro launches add `-Dgabbro.optimization.loaded-chunk-lookup=true`.
+Startup logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true|false`. The first transformed provider also logs `applied=true`. The harness rejects a Gabbro result whose requested flag, `enabled=` line, or `applied=true` line disagree, and it rejects a profile `workload.properties` whose `loadedChunkLookup` disagrees with the request. Flag-off Gabbro launches keep the previous JVM argument string. Flag-on Gabbro launches add `-Dgabbro.optimization.loaded-chunk-lookup=true`.
+
+`gabbro.diagnostic.loaded-chunk-consistency=true` compares `chunkMap` membership and chunk identity with the index after put, remove, and clear. Lookups do not take that path. The property also runs one disposable probe: insert, drop and tick removal, reload, and `regenerateChunk` on chunk 32,32, then `unloadAllChunks` at shutdown. `benchmark` and `profileSession` reject the property. Leave it unset for performance sessions.
 
 ## Rejected alternatives
 
@@ -53,7 +55,7 @@ Mutable scratch keys, a thread-local `ChunkPos`, and a static cache were rejecte
 ## Consequences
 
 - Flag off leaves `ChunkProviderServer` and `World` untransformed.
-- Flag on must stay in sync with all five map operations. The invoke counts are tested against the pinned JAR: 5 `get`, 4 `containsKey`, 2 `put`, 2 `remove`, 1 `clear`.
+- Flag on must stay in sync with all five map operations. ASM checks on the pinned JAR lock each method descriptor, the `chunkMap` field, and the `Map` instructions in that method.
 - `droppedChunksSet` still uses `ChunkPos` hashing. This change does not alter it.
 - The index is confined to the provider's thread in the same way `chunkMap` is. `ChunkProviderThreaded` is not constructed by `WorldServer`.
 - No protocol, save format, or game rule changes.

@@ -3,6 +3,7 @@ package org.gabbromc.gabbro.mixin;
 import java.util.List;
 import java.util.Set;
 import org.gabbromc.gabbro.LoadedChunkLookupFlag;
+import org.gabbromc.gabbro.chunk.LoadedChunkConsistency;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -16,7 +17,8 @@ public final class GabbroMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        loadedChunkLookup = LoadedChunkLookupFlag.enabled();
+        loadedChunkLookup = LoadedChunkLookupFlag.select();
+        LoadedChunkConsistency.select(loadedChunkLookup);
     }
 
     @Override

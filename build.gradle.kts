@@ -91,6 +91,7 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(files(upstreamJar))
+    testImplementation(libs.asm.tree)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     "harnessTestImplementation"(platform(libs.junit.bom))
     "harnessTestImplementation"(libs.junit.jupiter)
@@ -620,7 +621,12 @@ fun prepareBabricWorkDir(workDir: File, port: String, gabbroMod: File?) {
     prepareServerProperties(workDir, port, disableAutosave = gabbroMod != null)
 }
 
-fun babricCommand(javaExecutable: File, port: String, loadedChunkLookup: String? = null): List<String> {
+fun babricCommand(
+    javaExecutable: File,
+    port: String,
+    loadedChunkLookup: String? = null,
+    consistency: String? = null,
+): List<String> {
     val command = mutableListOf(
         javaExecutable.absolutePath,
         "-XX:+UnlockDiagnosticVMOptions",
@@ -630,6 +636,9 @@ fun babricCommand(javaExecutable: File, port: String, loadedChunkLookup: String?
     )
     if (loadedChunkLookup != null) {
         command.add("-Dgabbro.optimization.loaded-chunk-lookup=$loadedChunkLookup")
+    }
+    if (consistency != null) {
+        command.add("-Dgabbro.diagnostic.loaded-chunk-consistency=$consistency")
     }
     command.add("-jar")
     command.add("fabric-server-launch.jar")
@@ -648,6 +657,22 @@ fun loadedChunkLookupSetting(): String? {
         throw GradleException("gabbro.optimization.loaded-chunk-lookup must be true or false")
     }
     return value
+}
+
+fun consistencySetting(): String? {
+    val value = findProperty("gabbro.diagnostic.loaded-chunk-consistency") ?: return null
+    if (value !is String || (value != "true" && value != "false")) {
+        throw GradleException("gabbro.diagnostic.loaded-chunk-consistency must be true or false")
+    }
+    return value
+}
+
+fun rejectConsistencyDiagnostic() {
+    if (findProperty("gabbro.diagnostic.loaded-chunk-consistency") != null) {
+        throw GradleException(
+            "gabbro.diagnostic.loaded-chunk-consistency is a startup diagnostic. Do not set it on benchmark or profileSession.",
+        )
+    }
 }
 
 fun loadedChunkLookupArguments(): List<String> {
@@ -710,7 +735,7 @@ tasks.register("runGabbroServer") {
             )
             val (exitCode, logText) = runStoppedServer(
                 workDir,
-                babricCommand(javaExecutable, port, loadedChunkLookupSetting()),
+                babricCommand(javaExecutable, port, loadedChunkLookupSetting(), consistencySetting()),
                 logFile,
                 workDir.resolve("logs/stdout-cycle-${cycle + 1}.log"),
                 workDir.resolve("logs/stderr-cycle-${cycle + 1}.log"),
@@ -730,6 +755,7 @@ tasks.register("runGabbroServer") {
                         port,
                         version.toString(),
                         "8.0.1",
+                        loadedChunkLookupSetting() ?: "false",
                     )
                 }
                 requireLevelDat(workDir)
@@ -809,6 +835,7 @@ tasks.register<JavaExec>("benchmark") {
                 arguments += supplied.second
             }
             arguments += loadedChunkLookupArguments()
+            rejectConsistencyDiagnostic()
             return arguments
         }
     })
@@ -826,6 +853,7 @@ tasks.register<JavaExec>("profileSession") {
     outputs.upToDateWhen { false }
     argumentProviders.add(object : CommandLineArgumentProvider {
         override fun asArguments(): Iterable<String> {
+            rejectConsistencyDiagnostic()
             val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
             val gabbro = gabbroJar.get().archiveFile.get().asFile
             return listOf(
