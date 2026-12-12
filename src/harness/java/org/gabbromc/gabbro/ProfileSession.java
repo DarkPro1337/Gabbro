@@ -1,12 +1,16 @@
 package org.gabbromc.gabbro;
 
 import java.io.IOException;
-import java.util.Locale;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
@@ -520,12 +524,10 @@ public final class ProfileSession {
             if (failure != null && !"completed".equals(status)) {
                 workloadFile.put("reason", failure);
             }
-            writeMap(directory.resolve("workload.properties"), workloadFile);
 
             Map<String, String> metrics = new LinkedHashMap<>();
             metrics.put("status", status);
             metrics.put("line", benchLine == null ? "" : benchLine);
-            writeMap(directory.resolve("metrics.properties"), metrics);
 
             Map<String, String> gc = new LinkedHashMap<>();
             gc.put("clock", "jvm-uptime");
@@ -533,7 +535,52 @@ public final class ProfileSession {
             gc.put("toSeconds", uptimeSeconds(uptimeClose));
             gc.put("note", "RuntimeMXBean uptime at the tick-window boundaries. This matches the GC log clock and is not the JFR interval.");
             fillGc(gc);
-            writeMap(directory.resolve("gc.properties"), gc);
+
+            Path workloadPath = directory.resolve("workload.properties");
+            Path metricsPath = directory.resolve("metrics.properties");
+            Path gcPath = directory.resolve("gc.properties");
+            if (!"completed".equals(status)) {
+                writeMap(workloadPath, workloadFile);
+                writeMap(metricsPath, metrics);
+                writeMap(gcPath, gc);
+                return;
+            }
+            publishCompleted(workloadPath, workloadFile, metricsPath, metrics, gcPath, gc);
+        }
+
+        /**
+         * {@code status=completed} is the last file moved into place. A failure removes any
+         * file from this attempt that already says completed.
+         */
+        private void publishCompleted(
+                Path workloadPath,
+                Map<String, String> workloadFile,
+                Path metricsPath,
+                Map<String, String> metrics,
+                Path gcPath,
+                Map<String, String> gc) throws IOException {
+            Path staging = Files.createTempDirectory(directory, ".evidence-");
+            try {
+                Path metricsTemp = staging.resolve("metrics.properties");
+                Path gcTemp = staging.resolve("gc.properties");
+                Path workloadTemp = staging.resolve("workload.properties");
+                writeMap(metricsTemp, metrics);
+                writeMap(gcTemp, gc);
+                writeMap(workloadTemp, workloadFile);
+                if (Files.size(metricsTemp) == 0L || Files.size(gcTemp) == 0L || Files.size(workloadTemp) == 0L) {
+                    throw new IOException("evidence file is empty");
+                }
+                movePublished(metricsTemp, metricsPath);
+                movePublished(gcTemp, gcPath);
+                movePublished(workloadTemp, workloadPath);
+            } catch (IOException exception) {
+                deleteRegular(metricsPath);
+                deleteRegular(gcPath);
+                deleteRegular(workloadPath);
+                throw exception;
+            } finally {
+                deleteTree(staging);
+            }
         }
 
         private void fillGc(Map<String, String> gc) {
@@ -632,6 +679,41 @@ public final class ProfileSession {
         }
         return Long.toString(uptimeMillis / 1000L) + "."
                 + String.format(Locale.ROOT, "%03d", uptimeMillis % 1000L);
+    }
+
+    private static void movePublished(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException exception) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void deleteRegular(Path file) {
+        try {
+            if (Files.isRegularFile(file)) {
+                Files.deleteIfExists(file);
+            }
+        } catch (IOException exception) {
+            // The original write failure is the one the caller reports.
+        }
+    }
+
+    private static void deleteTree(Path root) {
+        if (!Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException exception) {
+                    // Staging cleanup must not replace the evidence error.
+                }
+            }
+        } catch (IOException exception) {
+            // Staging cleanup must not replace the evidence error.
+        }
     }
 
     private static void writeMap(Path file, Map<String, String> values) throws IOException {

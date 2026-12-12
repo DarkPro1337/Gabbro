@@ -13,7 +13,7 @@ The loader decision is recorded in [docs/adr/0001-loader-integration.md](docs/ad
 - The supplied server JAR at `upstream/jars/bta.v8.0.1.server.jar`. The build does not download it. `upstream.lock` records size `32396643` and SHA-256 `8a148b80ee71f54c328a5a0b9d4859ed6ff5310d3317405a14e74357da940106`.
 - The Babric server zip at `upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip`. The build does not download it. `babric.lock` records size `37176665` and SHA-256 `91b2d1a06d4f35fa8ae5bfeedbcd12147dd28e4879abb15c684bd3e4be7224d1`. Provenance: [bta-fabric-instance-repo v8.0.1](https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/tag/v8.0.1).
 - A JDK that can run Gradle 9.9.4. The wrapper runs on the installed Temurin 25.
-- Temurin 21 for the server tasks. Gradle selects it with the Java 21 toolchain. Override it with `-Pgabbro.server.java=` or `GABBRO_SERVER_JAVA`. The override must be Java 17 or newer. JDK 17 is installed. A Java 17 `smokeTest` has been run; the connected-player profile has not. Gabbro class files are Java 17 bytecode (`javac --release 17`).
+- Temurin 21 for the server tasks. Gradle selects it with the Java 21 toolchain. Override it with `-Pgabbro.server.java=` or `GABBRO_SERVER_JAVA`. The override must be Java 17 or newer. JDK 17 is installed. A Java 17 `smokeTest` and a five-second profile probe have been run. The connected-player profile has not been repeated on Java 17. Gabbro class files are Java 17 bytecode (`javac --release 17`).
 
 `upstream/`, `run/`, and build outputs are gitignored. Worlds under `run/` are disposable.
 
@@ -138,14 +138,14 @@ One unmodified BTA 8.0.1 client has joined a loopback Gabbro server. Connection,
 
 The large maximums are single ticks. On these smoke runs the maximum is the final `doTick()`, which contains the stop command, and that tick is outside the entry intervals. They are not startup ticks and they are not a performance comparison.
 
-JDK 17 is installed. `smokeTest` on Temurin 17.0.21.1 completed as a lifecycle run. The connected-player profile ran on Temurin 21 and has not been repeated on Java 17. Client connection is recorded in `docs/benchmarks/m2.1-findings.md`. A restart check of a placed block is still open.
+JDK 17 is installed. `smokeTest` on Temurin 17.0.21.1 completed as a lifecycle run, and a five-second `profile diagnostic 1 5` completed on that same runtime. The connected-player profile ran on Temurin 21 and has not been repeated on Java 17. Client connection is recorded in `docs/benchmarks/m2.1-findings.md`. A restart check of a placed block, on a new disposable world, is still open. Do not restart session `20261212T173303754Z-2ceb1429`.
 
 The idle baseline is in `docs/benchmarks/m2.0-findings.md`. On Temurin 21.0.4, a warm world, 60 seconds of warmup, and 120 seconds of measurement, three Gabbro windows had a mean `doTick()` of 0.305–0.350 ms. That spread is preliminary evidence from those three runs. It is not a regression threshold and it is not a comparison with the original server. No performance patch is included. The measurement contract, including wall-clock closure and session retention, is `docs/benchmarks/methodology.md`.
 
 ## Current limits
 
 - An unmodified BTA client has connected once. A placed block has not been confirmed after restart. See `docs/benchmarks/m2.1-findings.md`.
-- JDK 17 has run `smokeTest` only. The profile command has not been run on JDK 17.
+- JDK 17 has run `smokeTest` and one five-second profile probe. The connected-player workloads have not been run on JDK 17.
 - The 15 Java 21 class files in the pinned JAR are under `net.minecraft.datagen`, and no other class in the JAR references that package. That is not a Java 17 runtime test.
 - Decompiled sources under `upstream/decompiled/8.0.1` are a reference. The Vineflower tree has 1,210 `net.minecraft` Java files. The JAR has 1,447 `net.minecraft` class files. Where they disagree, the JAR is authoritative.
 - License, name, and the `org.gabbromc` namespace are unresolved.

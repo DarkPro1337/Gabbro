@@ -163,6 +163,42 @@ class ProfileSessionTest {
     }
 
     @Test
+    void completedStatusIsPublishedOnlyAfterAllEvidence() throws IOException {
+        List<String> lines = new ArrayList<>();
+        MutableClock clock = new MutableClock();
+        ProfileSession session = ProfileSession.open(root, root.resolve("gc.log"), workload -> new ScriptedRecorder(), clock, lines::add);
+        BenchWindows windows = BenchWindows.interactive();
+        session.submit(windows, "profile connected-idle 2 4");
+        session.pulse();
+        Path evidence = directory(lines);
+        Files.createDirectory(evidence.resolve("gc.properties"));
+
+        tick(session, windows, clock, 10_000_000_000L, 10_000L, false);
+        session.pulse();
+        tick(session, windows, clock, 12_000_000_000L, 12_000L, true);
+        clock.nanos += 2_000_000L;
+        session.pulse();
+        tick(session, windows, clock, 14_000_000_000L, 14_000L, true);
+        tick(session, windows, clock, 16_000_000_000L, 16_000L, false);
+        clock.nanos += 3_000_000L;
+        session.pulse();
+
+        String log = joined(lines);
+        assertTrue(log.contains("GABBRO_PROFILE_FAILED"));
+        assertFalse(log.contains("GABBRO_PROFILE_COMPLETED"));
+        assertTrue(Files.size(evidence.resolve("recording.jfr")) > 0L);
+        Path workload = evidence.resolve("workload.properties");
+        if (Files.isRegularFile(workload)) {
+            assertFalse("completed".equals(properties(workload).get("status")));
+        }
+        Path metrics = evidence.resolve("metrics.properties");
+        if (Files.isRegularFile(metrics)) {
+            assertFalse("completed".equals(properties(metrics).get("status")));
+        }
+        assertFalse(Files.isRegularFile(evidence.resolve("gc.properties")));
+    }
+
+    @Test
     void recordingStartFailureIsNotCompleted() {
         List<String> lines = new ArrayList<>();
         MutableClock clock = new MutableClock();
