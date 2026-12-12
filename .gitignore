@@ -1,0 +1,27 @@
+# Proprietary upstream code and binaries
+/upstream/
+/libs/bta*.jar
+/decompiled/
+/patched/
+/runtime/
+/vineflower-*.jar
+
+# Local development tools
+/tools/
+
+# Gradle
+.gradle/
+.kotlin/
+**/build/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Local server instances and measurements
+/run/
+
+# Crash and profiler dumps
+hs_err_pid*.log
+replay_pid*.log
+*.hprof

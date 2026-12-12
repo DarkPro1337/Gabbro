@@ -1,0 +1,12 @@
+[versions]
+fabric-loader = "0.18.4-bta.11"
+sponge-mixin = "0.17.0+mixin.0.8.7"
+slf4j = "2.0.7"
+junit = "5.11.4"
+
+[libraries]
+fabric-loader = { module = "net.fabricmc:fabric-loader", version.ref = "fabric-loader" }
+sponge-mixin = { module = "net.fabricmc:sponge-mixin", version.ref = "sponge-mixin" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }

@@ -1,0 +1,26 @@
+# Local Babric dedicated-server distribution for BTA 8.0.1.
+# Provenance: https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/tag/v8.0.1
+# Asset: bta_fabric_server_8.0.1.zip
+# The build hashes this zip and the listed entries inside it. It does not download the zip.
+# Server launches extract fabric-server-launch.jar and libraries/ from this zip into a clean
+# run directory. extracted-path is a local inspection copy, not a runtime input.
+
+version=8.0.1
+source-url=https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/download/v8.0.1/bta_fabric_server_8.0.1.zip
+zip-path=upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip
+zip-size=37176665
+zip-sha256=91b2d1a06d4f35fa8ae5bfeedbcd12147dd28e4879abb15c684bd3e4be7224d1
+extracted-path=upstream/babric/8.0.1/extracted
+launch-jar=fabric-server-launch.jar
+launch-jar-sha256=ed0a21d6c1e36982ef4c54aa4571a3aba836ea6a73f1c81b3fb7ba097af59c2b
+launch-main-class=net.fabricmc.loader.impl.launch.server.FabricServerLauncher
+knot-main-class=net.fabricmc.loader.impl.launch.knot.KnotServer
+loader=net.fabricmc:fabric-loader:0.18.4-bta.11
+loader-jar=libraries/net/fabricmc/fabric-loader/0.18.4-bta.11/fabric-loader-0.18.4-bta.11.jar
+loader-jar-sha256=d498d0279a4a72fbc95b56a9c9f8be4ffc5838d516423ec11f21899abe86e4f9
+mixin=net.fabricmc:sponge-mixin:0.17.0+mixin.0.8.7
+mixin-jar=libraries/net/fabricmc/sponge-mixin/0.17.0+mixin.0.8.7/sponge-mixin-0.17.0+mixin.0.8.7.jar
+mixin-jar-sha256=e7889fcd185e4199052dcbcf0fe2128581cbf8630aea7feb37429667b1ba49a9
+server-jar-sha256=8a148b80ee71f54c328a5a0b9d4859ed6ff5310d3317405a14e74357da940106
+bundled-halplibe=mods/halplibe-6.2.0+8.0.1.jar
+bundled-halplibe-sha256=e356322d5ce3fda6631a322347451d5ad85704207870c0937d6193a9bc9f1738

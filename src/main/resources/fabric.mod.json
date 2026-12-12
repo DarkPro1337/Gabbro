@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "gabbro",
+  "version": "${version}",
+  "name": "Gabbro",
+  "description": "Server-side lifecycle and tick instrumentation for Better than Adventure.",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "org.gabbromc.gabbro.GabbroServer"
+    ]
+  },
+  "mixins": [
+    "gabbro.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.4-bta.11",
+    "minecraft": "8.0.1",
+    "java": ">=17"
+  }
+}

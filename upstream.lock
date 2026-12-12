@@ -1,0 +1,10 @@
+# Fingerprint of the supplied local artifact.
+# This identifies the file at path. It does not establish official provenance.
+# The build verifies size, SHA-256, and manifest fields. It does not download the JAR.
+
+version=8.0.1
+path=upstream/jars/bta.v8.0.1.server.jar
+size=32396643
+sha256=8a148b80ee71f54c328a5a0b9d4859ed6ff5310d3317405a14e74357da940106
+main-class=net.minecraft.server.MinecraftServer
+implementation-version=8.0.1

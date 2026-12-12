@@ -1,0 +1,228 @@
+package org.gabbromc.gabbro.harness;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pure checks for smoke logs, the mod jar, and the Babric zip layout.
+ * Version-string checks live in mod metadata. These methods do not hash the game JAR.
+ */
+public final class RunChecks {
+    private static final Pattern TICK_STATS = Pattern.compile(
+            "GABBRO_TICK_STATS count=(\\d+) meanMspt=([0-9.]+) p50=([0-9.]+) p95=([0-9.]+) "
+                    + "p99=([0-9.]+) max=([0-9.]+) over50ms=(\\d+) tps=([0-9.]+|n/a) window=(\\d+)");
+
+    private RunChecks() {
+    }
+
+    public static void requireRun(String exitCode, String log, String host, String port) {
+        StringBuilder problems = new StringBuilder();
+        if (!"0".equals(exitCode)) {
+            problems.append("exit code ").append(exitCode).append(" is not success; ");
+        }
+        collectShutdownProblems(log, host, port, problems);
+        if (problems.length() > 0) {
+            throw new IllegalStateException(problems.toString().trim());
+        }
+    }
+
+    public static void requirePlainBabric(String exitCode, String log, String host, String port) {
+        requireRun(exitCode, log, host, port);
+        if (log.contains("GABBRO_INITIALIZED") || log.contains("GABBRO_SHUTDOWN") || log.contains("halplibe")) {
+            throw new IllegalStateException("Plain Babric run loaded Gabbro or HalpLibe");
+        }
+        if (!log.contains("Loading Minecraft 8.0.1 with Fabric Loader 0.18.4-bta.11")) {
+            throw new IllegalStateException("Babric did not report Minecraft 8.0.1 with Fabric Loader 0.18.4-bta.11");
+        }
+    }
+
+    public static void requireGabbroRun(
+            String exitCode,
+            String log,
+            String host,
+            String port,
+            String modVersion,
+            String gameVersion) {
+        requireRun(exitCode, log, host, port);
+        String initialized = "GABBRO_INITIALIZED version=" + modVersion + " bta=" + gameVersion;
+        int initializedAt = log.indexOf(initialized);
+        int doneAt = log.indexOf("Done (");
+        int beginAt = log.indexOf("GABBRO_SHUTDOWN_BEGIN");
+        int stoppingAt = log.lastIndexOf("Stopping server");
+        int savingAt = log.lastIndexOf("Saving chunks");
+        int completeAt = log.indexOf("GABBRO_SHUTDOWN_COMPLETE");
+        if (initializedAt < 0 || initializedAt > doneAt) {
+            throw new IllegalStateException("Missing " + initialized + " before the server became ready");
+        }
+        if (!log.contains("- gabbro " + modVersion)) {
+            throw new IllegalStateException("Fabric did not load gabbro " + modVersion);
+        }
+        if (!log.contains("Preparing level \"baseline\"")) {
+            throw new IllegalStateException("Server did not prepare world baseline");
+        }
+        if (!log.contains("Compatibility level set to JAVA_17")) {
+            throw new IllegalStateException("Mixin did not report compatibility level JAVA_17");
+        }
+        if (beginAt < 0 || completeAt < 0 || !(beginAt < stoppingAt && stoppingAt < savingAt && savingAt < completeAt)) {
+            throw new IllegalStateException(
+                    "Shutdown begin, save, and normal stopServer return were not in order");
+        }
+        Matcher stats = TICK_STATS.matcher(log);
+        if (!stats.find()) {
+            throw new IllegalStateException("Tick stats were not logged");
+        }
+        long count = Long.parseLong(stats.group(1));
+        double mean = Double.parseDouble(stats.group(2));
+        double p50 = Double.parseDouble(stats.group(3));
+        double p95 = Double.parseDouble(stats.group(4));
+        double p99 = Double.parseDouble(stats.group(5));
+        double max = Double.parseDouble(stats.group(6));
+        long overBudget = Long.parseLong(stats.group(7));
+        String ticksPerSecond = stats.group(8);
+        int window = Integer.parseInt(stats.group(9));
+        if (count < 20 || mean <= 0.0 || mean > 10_000.0 || max < mean) {
+            throw new IllegalStateException("Tick duration stats are not usable");
+        }
+        if (p50 - 0.001 > p95 || p95 - 0.001 > p99 || p99 - 0.001 > max) {
+            throw new IllegalStateException("Tick percentiles are unordered");
+        }
+        if (overBudget < 0 || overBudget > count || window <= 0 || window > count || window > 4096) {
+            throw new IllegalStateException("Tick window stats are not usable");
+        }
+        if (!"n/a".equals(ticksPerSecond)) {
+            double rate = Double.parseDouble(ticksPerSecond);
+            if (rate <= 0.0 || rate > 100_000.0) {
+                throw new IllegalStateException("Effective TPS is not usable");
+            }
+        }
+    }
+
+    public static void requireRetainedRegions(String retainedCount) {
+        int retained;
+        try {
+            retained = Integer.parseInt(retainedCount);
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("Region retention count is not a number");
+        }
+        if (retained < 1) {
+            throw new IllegalStateException("Warm start rewrote every region file from the previous cycle");
+        }
+    }
+
+    public static boolean isRuntimeEntry(String name) {
+        String normalized = normalize(name);
+        if (normalized == null || normalized.endsWith("/")) {
+            return false;
+        }
+        if (normalized.equals("fabric-server-launch.jar")) {
+            return true;
+        }
+        return normalized.startsWith("libraries/") && !normalized.contains("//");
+    }
+
+    public static void requireSafeZipEntry(String name) {
+        if (normalize(name) == null) {
+            throw new IllegalStateException("Unsafe zip entry " + name);
+        }
+    }
+
+    public static void requireModEntry(String name, String embeddedZip) {
+        String normalized = name == null ? "" : name.replace('\\', '/');
+        boolean directory = normalized.endsWith("/");
+        boolean tree = normalized.startsWith("org/gabbromc/") || normalized.startsWith("META-INF/");
+        boolean parent = directory && ("org/gabbromc/".startsWith(normalized) || "META-INF/".startsWith(normalized));
+        boolean allowed = normalized.equals("fabric.mod.json")
+                || normalized.equals("gabbro.mixins.json")
+                || tree
+                || parent;
+        boolean classOutsideGabbro = normalized.endsWith(".class") && !normalized.startsWith("org/gabbromc/");
+        if (!allowed
+                || normalized.contains(".jar")
+                || normalized.startsWith("net/minecraft/")
+                || normalized.contains("assets/")
+                || classOutsideGabbro
+                || Boolean.parseBoolean(embeddedZip)) {
+            throw new IllegalStateException("Unexpected mod entry " + name);
+        }
+    }
+
+    private static void collectShutdownProblems(String log, String host, String port, StringBuilder problems) {
+        if (log == null || log.isBlank()) {
+            problems.append("server log is empty; ");
+            return;
+        }
+        String[] lines = log.split("\\R");
+        for (String line : lines) {
+            if (isFatal(line)) {
+                problems.append("fatal line: ").append(line.trim()).append("; ");
+            }
+        }
+        String bind = "Starting Minecraft server on " + host + ":" + port;
+        int doneAt = log.indexOf("Done (");
+        int stoppingAt = log.lastIndexOf("Stopping server");
+        int savingAt = log.lastIndexOf("Saving chunks");
+        if (!log.contains(bind)) {
+            problems.append("missing loopback bind ").append(bind).append("; ");
+        }
+        if (doneAt < 0) {
+            problems.append("missing ready line; ");
+        }
+        if (stoppingAt < 0 || savingAt < 0 || doneAt < 0 || !(doneAt < stoppingAt && stoppingAt < savingAt)) {
+            problems.append("ready, Stopping server, and Saving chunks were not in order; ");
+        }
+        if (log.contains("Failed to save level data to disk!")) {
+            problems.append("level data save failed; ");
+        }
+    }
+
+    static boolean isFatal(String line) {
+        if (line.contains("Caught throwable in shutdown sequence!")) {
+            return true;
+        }
+        if (line.contains("Failed to save level data to disk!")) {
+            return true;
+        }
+        if (line.contains("Unhandled exception while ticking dimension")) {
+            return true;
+        }
+        if (line.contains("Unhandled exception while updating entities")) {
+            return true;
+        }
+        if (line.contains("Unhandled exception while updating lighting")) {
+            return true;
+        }
+        if (line.contains("FAILED TO BIND TO PORT")) {
+            return true;
+        }
+        if (line.contains("Failed to start the minecraft server")) {
+            return true;
+        }
+        if (line.contains("GABBRO_THREAD_MISMATCH")) {
+            return true;
+        }
+        if (line.contains("InjectionError")
+                || line.contains("Mixin apply failed")
+                || line.contains("Injection validation failed")
+                || line.contains("Critical injection failure")) {
+            return true;
+        }
+        return line.contains("Unexpected exception") && !line.contains("while parsing console command");
+    }
+
+    private static String normalize(String name) {
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        String normalized = name.replace('\\', '/');
+        if (normalized.startsWith("/")
+                || normalized.equals("..")
+                || normalized.startsWith("../")
+                || normalized.contains("/../")
+                || normalized.endsWith("/..")
+                || normalized.indexOf(':') >= 0
+                || normalized.contains("//")) {
+            return null;
+        }
+        return normalized;
+    }
+}
