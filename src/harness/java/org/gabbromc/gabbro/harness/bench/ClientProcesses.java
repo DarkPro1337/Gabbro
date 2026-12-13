@@ -27,6 +27,23 @@ final class ClientProcesses {
         return status != null && !status.isBlank() && !UNAVAILABLE.equals(status);
     }
 
+    static String gameExit(String prismLog) {
+        String marker = "Process exited with code ";
+        int at = prismLog == null ? -1 : prismLog.lastIndexOf(marker);
+        if (at < 0) {
+            return UNAVAILABLE;
+        }
+        int start = at + marker.length();
+        int end = start;
+        while (end < prismLog.length() && Character.isDigit(prismLog.charAt(end))) {
+            end++;
+        }
+        if (end == start) {
+            return UNAVAILABLE;
+        }
+        return prismLog.substring(start, end);
+    }
+
     static Selection selectGame(ProcessHandle reported, Path instanceDir, Process launcher) {
         boolean stale = false;
         ProcessHandle game = null;

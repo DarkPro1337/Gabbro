@@ -175,6 +175,10 @@ class ClientHarnessTest {
     @Test
     void exitStatusUsesTheProcessCodeAndDoesNotInventZero() throws Exception {
         assertEquals("unavailable", ClientProcesses.exitStatus(null));
+        assertEquals("unavailable", ClientProcesses.gameExit("launcher started"));
+        assertEquals("0", ClientProcesses.gameExit("Process exited with code 0.\n"));
+        assertEquals("0", ClientProcesses.gameExit("Process exited with code 3. Process exited with code 0."));
+        assertEquals("3", ClientProcesses.gameExit("Process exited with code 3."));
         String executable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         String classpath = System.getProperty("java.class.path");
         Process exiting = new ProcessBuilder(executable, "-cp", classpath, ClientHarnessTest.class.getName(), "exit", "3")

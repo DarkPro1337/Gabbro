@@ -169,6 +169,7 @@ public final class ClientBenchmark {
                     options.clientJava.toString(),
                     jvmArgs(token, run.control.port()));
             ClientLibraries.ensure(options.prismData, options.instanceDir);
+            run.prismLog = workDir.resolve("client-stderr.log");
             run.client = launchClient(options, workDir);
             run.control.acceptHello(token, HELLO_MS);
             run.clientPid = run.control.clientPid();
@@ -223,7 +224,7 @@ public final class ClientBenchmark {
                     marks.put("clientMoving", TimeUnit.NANOSECONDS.toMillis(movingAt - origin));
                 }
             }
-            clientEnd = stopClient(run, options.instanceDir);
+            clientEnd = stopClient(run, options.instanceDir, workDir.resolve("client-stderr.log"));
             serverEnd = stopServer(run);
             if (run.control != null) {
                 run.control.close();
@@ -278,11 +279,11 @@ public final class ClientBenchmark {
         check.exiting = first(messages, "EXITING") != null;
         check.clientCompleted = completed != null && !"FAILED".equals(completed.type);
         check.serverDisconnect = ClientRunChecks.serverSawDisconnect(serverText);
-        check.clientForced = clientEnd.forced;
+        check.clientForced = clientEnd.clientForced;
         check.clientDead = clientEnd.dead;
         check.clientExitObserved = ClientProcesses.observed(clientEnd.clientExit);
         check.clientExitCode = check.clientExitObserved ? Integer.parseInt(clientEnd.clientExit) : -1;
-        check.launcherExitObserved = ClientProcesses.observed(clientEnd.launcherExit);
+        check.launcherExitObserved = !clientEnd.launcherForced && ClientProcesses.observed(clientEnd.launcherExit);
         check.launcherExitCode = check.launcherExitObserved ? Integer.parseInt(clientEnd.launcherExit) : -1;
         check.serverForced = serverEnd.forced;
         check.serverGraceful = serverEnd.graceful;
@@ -327,8 +328,9 @@ public final class ClientBenchmark {
                         + "launcherExit=" + clientEnd.launcherExit + "\n"
                         + "clientProtocol=" + (check.clientCompleted && check.exiting && check.serverDisconnect
                                 ? "graceful" : "incomplete") + "\n"
-                        + "clientTerminated=" + (clientEnd.dead && !clientEnd.forced) + "\n"
-                        + "clientForced=" + clientEnd.forced + "\n"
+                        + "clientTerminated=" + (clientEnd.dead && !clientEnd.clientForced) + "\n"
+                        + "clientForced=" + clientEnd.clientForced + "\n"
+                        + "launcherForced=" + clientEnd.launcherForced + "\n"
                         + "clientPidStale=" + clientEnd.stalePid + "\n"
                         + "optimization=" + optimization.state + "\n"
                         + "preparationDigs=" + digCount(digs) + "\n");
@@ -384,38 +386,63 @@ public final class ClientBenchmark {
                 .start();
     }
 
-    private static ClientEnd stopClient(Run run, Path instanceDir) {
+    private static ClientEnd stopClient(Run run, Path instanceDir, Path prismLog) {
         Process launcher = run.client;
         ProcessHandle reported = run.clientPid > 0 ? ProcessHandle.of(run.clientPid).orElse(null) : null;
         ClientProcesses.Selection selection = ClientProcesses.selectGame(reported, instanceDir, launcher);
         ProcessHandle game = selection.game;
         boolean gameDead = OwnedProcess.waitUntilDead(game, 20_000L);
-        boolean forced = false;
+        boolean clientForced = false;
         if (!gameDead) {
-            forced = true;
+            clientForced = true;
             if (game != null && game.isAlive()) {
                 game.descendants().forEach(ProcessHandle::destroy);
                 game.destroy();
             }
             gameDead = OwnedProcess.waitUntilDead(game, 8_000L);
         }
-        boolean launcherDead = OwnedProcess.waitUntilDead(launcher, gameDead ? 5_000L : 1_000L);
+        String clientExit = awaitGameExit(prismLog, launcher, 15_000L);
+        if (ClientProcesses.UNAVAILABLE.equals(clientExit) && launcher != null && run.clientPid == launcher.pid()) {
+            clientExit = ClientProcesses.exitStatus(launcher);
+        }
+        boolean launcherDead = OwnedProcess.waitUntilDead(launcher, 5_000L);
+        boolean launcherForced = false;
         if (!launcherDead) {
-            forced = true;
+            launcherForced = true;
             OwnedProcess.destroy(launcher);
             launcherDead = launcher == null || !launcher.isAlive();
         }
         if (!gameDead || !launcherDead) {
             throw new IllegalStateException("owned client is still running");
         }
-        String launcherExit = ClientProcesses.exitStatus(launcher);
-        String clientExit = ClientProcesses.UNAVAILABLE;
-        if (launcher != null && run.clientPid == launcher.pid()) {
-            clientExit = launcherExit;
-        }
+        String launcherExit = launcherForced
+                ? ClientProcesses.UNAVAILABLE
+                : ClientProcesses.exitStatus(launcher);
         run.client = null;
         run.clientPid = -1L;
-        return new ClientEnd(forced, selection.stale, true, clientExit, launcherExit);
+        return new ClientEnd(
+                clientForced, launcherForced, selection.stale, true, clientExit, launcherExit);
+    }
+
+    private static String awaitGameExit(Path prismLog, Process launcher, long timeoutMs) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        String exit = ClientProcesses.UNAVAILABLE;
+        while (ClientProcesses.UNAVAILABLE.equals(exit) && System.nanoTime() < deadline) {
+            exit = ClientProcesses.gameExit(readQuiet(prismLog));
+            if (!ClientProcesses.UNAVAILABLE.equals(exit) || (launcher != null && !launcher.isAlive())) {
+                break;
+            }
+            try {
+                Thread.sleep(200L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        if (ClientProcesses.UNAVAILABLE.equals(exit)) {
+            exit = ClientProcesses.gameExit(readQuiet(prismLog));
+        }
+        return exit;
     }
 
     static boolean ownedClient(ProcessHandle handle, Path instanceDir, Process launcher) {
@@ -469,7 +496,10 @@ public final class ClientBenchmark {
 
     private static void cleanup(Run run) {
         if (run.client != null || run.clientPid > 0) {
-            stopClient(run, run.instanceDir == null ? Path.of("gabbro-testkit") : run.instanceDir);
+            stopClient(
+                    run,
+                    run.instanceDir == null ? Path.of("gabbro-testkit") : run.instanceDir,
+                    run.prismLog == null ? Path.of("client-stderr.log") : run.prismLog);
         }
         stopServer(run);
         if (run.control != null) {
@@ -820,14 +850,22 @@ public final class ClientBenchmark {
     }
 
     private static final class ClientEnd {
-        final boolean forced;
+        final boolean clientForced;
+        final boolean launcherForced;
         final boolean stalePid;
         final boolean dead;
         final String clientExit;
         final String launcherExit;
 
-        ClientEnd(boolean forced, boolean stalePid, boolean dead, String clientExit, String launcherExit) {
-            this.forced = forced;
+        ClientEnd(
+                boolean clientForced,
+                boolean launcherForced,
+                boolean stalePid,
+                boolean dead,
+                String clientExit,
+                String launcherExit) {
+            this.clientForced = clientForced;
+            this.launcherForced = launcherForced;
             this.stalePid = stalePid;
             this.dead = dead;
             this.clientExit = clientExit;
@@ -835,7 +873,13 @@ public final class ClientBenchmark {
         }
 
         static ClientEnd unknown() {
-            return new ClientEnd(false, false, false, ClientProcesses.UNAVAILABLE, ClientProcesses.UNAVAILABLE);
+            return new ClientEnd(
+                    false,
+                    false,
+                    false,
+                    false,
+                    ClientProcesses.UNAVAILABLE,
+                    ClientProcesses.UNAVAILABLE);
         }
     }
 
@@ -884,6 +928,7 @@ public final class ClientBenchmark {
         Process server;
         BufferedWriter serverIn;
         Process client;
+        Path prismLog;
         long clientPid = -1L;
         ControlServer control;
     }
