@@ -243,6 +243,8 @@ The 12 Dec 2026 session that used the console commands above is `docs/benchmarks
 
 The client prepares, then the server arms its existing window. For both MVP workloads the client action starts when warmup is armed and continues until the window closes. Login and the initial chunk download stay outside that window. The same warmup and measurement durations are used for every configuration in a comparison. Details, the spawn route, and the one-time Prism setup are in `docs/testkit.md`.
 
+TestKit does not add `-XX:StartFlightRecording`. A profiled run has one recording, started by the existing `profile` command, and `completed` requires `GABBRO_PROFILE_COMPLETED` plus the profile evidence files. The GC summary keeps whole-process pauses separate from the measurement window. An unprofiled window cut is labeled approximate. `completed` also requires a normal server shutdown and a client process that exited without being killed. The time `START` is written is recorded separately from the client's first running tick.
+
 ## What this workload cannot answer
 
 An empty server does not fill `NetworkManager`'s packet lists, does not call `PlayerServer.tickSendChunks()` for a connected player, and does not stream chunks. A quiet spawn also may not fill the lighting queue. Those paths can be described from bytecode and still have no measured cost here.

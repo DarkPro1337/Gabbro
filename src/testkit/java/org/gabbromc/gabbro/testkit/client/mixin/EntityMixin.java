@@ -11,16 +11,13 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Faces the player at the moment movement is applied. The living tick can replace
- * {@code yRot} with a server rotation after input is sampled.
+ * Applies the one steering yaw when movement is integrated. {@code yRotO} is left
+ * alone so the client can interpolate the turn. Input sampling does not write yaw.
  */
 @Mixin(value = Entity.class, remap = false)
 abstract class EntityMixin {
     @Shadow
     public float yRot;
-
-    @Shadow
-    public float yRotO;
 
     @Inject(
             method = "moveRelative(FFF)V",
@@ -31,11 +28,10 @@ abstract class EntityMixin {
             remap = false)
     private void gabbro$face(float strafe, float forward, float speed, CallbackInfo callback) {
         TestKitRuntime.Movement movement = TestKitRuntime.movement();
-        if (!movement.active || movement.forward == 0F || !((Object) this instanceof Player)) {
+        if (!movement.active || !((Object) this instanceof Player)) {
             return;
         }
         yRot = movement.yaw;
-        yRotO = movement.yaw;
     }
 
     @ModifyVariable(

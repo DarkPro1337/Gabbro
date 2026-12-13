@@ -65,7 +65,7 @@ The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. 
 
 `benchmark` is separate from `smokeTest`. It records an idle window that starts after warmup and closes before `stop`. Lifetime `GABBRO_TICK_STATS` still include startup and that final stop tick. Omitting `gabbro.bench.configs` runs original, Babric, and Gabbro. A short Gabbro-only diagnostic, a JFR profile, and the full baseline are written up in `docs/benchmarks/methodology.md`. `profileSession` leaves one loopback server up. Its console command `profile <workload> <warmupSeconds> <measureSeconds>` records the window and a JFR file, then leaves the server running. Do not run two benchmarks at once.
 
-`clientBenchmark` drives a separate disposable BTA client for connected-player windows. The default is a short diagnostic. Setup and the two workloads are in `docs/testkit.md`. It does not change `benchmark`, `profileSession`, or `smokeTest`.
+`clientBenchmark` drives a separate disposable BTA client for connected-player windows. The default is a short diagnostic. A run is completed only after the server shuts down normally and the client exits. Setup and the two workloads are in `docs/testkit.md`. It does not change `benchmark`, `profileSession`, or `smokeTest`.
 
 ## Check and test
 

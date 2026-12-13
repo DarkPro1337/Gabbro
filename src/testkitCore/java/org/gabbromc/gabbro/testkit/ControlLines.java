@@ -17,6 +17,7 @@ public final class ControlLines {
             "DISCONNECT",
             "READY",
             "PREPARED",
+            "MOVING",
             "PROGRESS",
             "STOPPED",
             "COMPLETED",
@@ -50,6 +51,7 @@ public final class ControlLines {
     public static String status(String type, PlayerSample sample, long ticks, Map<String, String> extra) {
         if (!type.equals("READY")
                 && !type.equals("PREPARED")
+                && !type.equals("MOVING")
                 && !type.equals("PROGRESS")
                 && !type.equals("STOPPED")
                 && !type.equals("COMPLETED")

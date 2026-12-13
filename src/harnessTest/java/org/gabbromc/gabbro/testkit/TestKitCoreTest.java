@@ -203,6 +203,107 @@ class TestKitCoreTest {
         assertEquals(0F, Heading.yawToward(0D, 0D, 0D, 10D), 0.01F);
     }
 
+    @Test
+    void headingCrossesTheBranchCutByTheShortestArc() {
+        assertEquals(2F, Heading.shortest(179F, -179F), 0.01F);
+        assertEquals(-2F, Heading.shortest(-179F, 179F), 0.01F);
+        assertEquals(-179F, Heading.step(179F, -179F, 15F), 0.01F);
+    }
+
+    @Test
+    void steeringTurnsNinetyDegreesWithoutReversing() {
+        Steering steering = new Steering();
+        float yaw = steering.advance(0F);
+        int sign = 0;
+        for (int tick = 0; tick < 20 && Math.abs(Heading.shortest(yaw, -90F)) > 0.01F; tick++) {
+            float next = steering.advance(-90F);
+            float delta = Heading.shortest(yaw, next);
+            assertTrue(Math.abs(delta) <= Steering.MAX_STEP + 0.01F);
+            int deltaSign = (int) Math.signum(delta);
+            if (deltaSign != 0) {
+                if (sign == 0) {
+                    sign = deltaSign;
+                }
+                assertEquals(sign, deltaSign);
+            }
+            yaw = next;
+        }
+        assertEquals(-90F, yaw, 0.01F);
+    }
+
+    @Test
+    void steeringTurnsHalfwayAroundWithoutReversing() {
+        Steering steering = new Steering();
+        float yaw = steering.advance(0F);
+        int sign = 0;
+        for (int tick = 0; tick < 30 && Math.abs(Heading.shortest(yaw, 180F)) > 0.01F; tick++) {
+            float next = steering.advance(180F);
+            float delta = Heading.shortest(yaw, next);
+            int deltaSign = (int) Math.signum(delta);
+            if (deltaSign != 0) {
+                if (sign == 0) {
+                    sign = deltaSign;
+                }
+                assertEquals(sign, deltaSign);
+            }
+            yaw = next;
+        }
+        assertEquals(180F, Math.abs(yaw), 0.01F);
+    }
+
+    @Test
+    void arrivalHysteresisDoesNotToggleAroundTheThreshold() {
+        RouteJudge route = idleRoute();
+        route.approach(at(-8.5D, 46.0D));
+        assertFalse(route.approach(at(-8.5D, 48.5D)).moving);
+        assertFalse(route.approach(at(-8.5D, 49.2D)).moving);
+        assertFalse(route.approach(at(-8.5D, 48.7D)).moving);
+        RouteJudge.Decision resumed = route.approach(at(-8.5D, 50.2D));
+        float toward = Heading.yawToward(-8.5D, 50.2D, -8.5D, 48.5D);
+        for (int tick = 0; tick < 12 && !resumed.moving; tick++) {
+            resumed = route.approach(at(-8.5D, 50.2D));
+        }
+        assertTrue(resumed.ok());
+        assertTrue(resumed.moving);
+        assertTrue(Math.abs(Heading.shortest(resumed.yaw, toward)) <= Steering.RELEASE_FORWARD);
+    }
+
+    @Test
+    void overshootAcceptsTheWaypointAndFacesTheNextLeg() {
+        RouteJudge route = neighborhood();
+        settle(route);
+        route.walk(at(-11.0D, 48.5D));
+        route.walk(at(-14.0D, 48.5D));
+        route.walk(at(-17.0D, 48.5D));
+        route.walk(at(-20.0D, 48.5D));
+        route.walk(at(-23.0D, 48.5D));
+        RouteJudge.Decision arrived = route.walk(at(-24.2D, 48.5D));
+        assertEquals(2, arrived.waypointIndex);
+        RouteJudge.Decision past = route.walk(at(-26.0D, 48.5D));
+        assertEquals(2, past.waypointIndex);
+        float backTowardOld = Heading.yawToward(-26.0D, 48.5D, -24.5D, 48.5D);
+        assertTrue(Math.abs(Heading.shortest(past.yaw, backTowardOld)) > 45F);
+    }
+
+    @Test
+    void optimizationMarkerAgreesWithTheRequestOrStaysUnavailable() {
+        assertEquals("absent", OptimizationEvidence.requested(""));
+        assertEquals("true", OptimizationEvidence.requested("gabbro.optimization.loaded-chunk-lookup=true"));
+        OptimizationEvidence.Result missing = OptimizationEvidence.read("server ready", "absent", "");
+        assertEquals("unavailable", missing.state);
+        assertTrue(missing.ok());
+        assertFalse(OptimizationEvidence.read("server ready", "true", "").ok());
+        String enabled = """
+                GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true
+                GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true
+                Done (10ns)!
+                """;
+        assertTrue(OptimizationEvidence.read(enabled, "true", "loadedChunkLookup=true\n").ok());
+        assertFalse(OptimizationEvidence.read(enabled, "false", "").ok());
+        assertFalse(OptimizationEvidence.read(enabled, "true", "loadedChunkLookup=false\n").ok());
+    }
+
     private static RouteJudge idleRoute() {
         return new RouteJudge(List.of(new Waypoint(-9, 48)), FENCE, 0, false);
     }

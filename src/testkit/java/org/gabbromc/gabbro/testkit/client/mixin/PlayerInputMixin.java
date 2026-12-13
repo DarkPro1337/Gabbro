@@ -42,15 +42,11 @@ abstract class PlayerInputMixin {
         moveForward = movement.forward;
         moveStrafe = 0F;
         sneak = false;
-        if (movement.forward != 0F) {
-            player.yRot = movement.yaw;
-            player.yRotO = movement.yaw;
-        }
-        jump = movement.forward != 0F && stepUp(player);
+        jump = movement.forward != 0F && stepUp(player, movement.yaw);
     }
 
-    private boolean stepUp(Player player) {
-        double yaw = Math.toRadians(player.yRot);
+    private boolean stepUp(Player player, float facing) {
+        double yaw = Math.toRadians(facing);
         double ahead = 0.55D;
         int x = (int) Math.floor(player.x + (-Math.sin(yaw) * ahead));
         int y = (int) Math.floor(player.y + 0.05D);

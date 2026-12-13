@@ -16,7 +16,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.gabbromc.gabbro.DurationLimits;
 import org.gabbromc.gabbro.ProfileSession;
-import org.gabbromc.gabbro.harness.GcLogSummary;
 import org.gabbromc.gabbro.harness.SessionPaths;
 import org.gabbromc.gabbro.testkit.ControlLines;
 import org.gabbromc.gabbro.testkit.GenerationEvidence;
@@ -101,27 +100,35 @@ public final class ClientBenchmark {
         BenchmarkFiles.write(sessionDir.resolve("client-launch.txt"), ClientInstance.launchConfig(
                 options.clientJava.toString(), 854, 480, 30, false));
         BenchmarkFiles.write(sessionDir.resolve("client-manifest.properties"), manifest(
-                sessionId, now, options, fixtureHash, "incomplete"));
+                sessionId, now, options, fixtureHash, provenance(options), "incomplete"));
         BenchmarkFiles.write(sessionDir.resolve("summary.tsv"), header());
         log("Client benchmark " + sessionId + " workload=" + options.workload
                 + " warmup=" + options.warmupSeconds + " measure=" + options.measureSeconds
                 + " runs=" + options.runs + " jfr=" + options.jfr
                 + " clientJava=" + options.clientJava);
-        int failures = 0;
+        Provenance provenance = provenance(options);
+        boolean failed = false;
+        boolean incomplete = false;
         for (int index = 1; index <= options.runs; index++) {
             String line = oneRun(options, run, sessionDir, fixture, index);
             BenchmarkFiles.append(sessionDir.resolve("summary.tsv"), line);
-            if (!line.startsWith(index + "\tcompleted\t")) {
-                failures++;
-                break;
+            if (line.startsWith(index + "\tcompleted\t")) {
+                continue;
             }
+            if (line.startsWith(index + "\tincomplete\t")) {
+                incomplete = true;
+            } else {
+                failed = true;
+            }
+            break;
         }
-        String status = failures == 0 ? "completed" : "failed";
-        writeStatus(sessionDir, status);
+        String status = failed ? "failed" : (incomplete ? "incomplete" : "completed");
         BenchmarkFiles.write(sessionDir.resolve("client-manifest.properties"), manifest(
-                sessionId, now, options, fixtureHash, status));
+                sessionId, now, options, fixtureHash, provenance, status));
+        BenchmarkFiles.write(sessionDir.resolve("git-status.txt"), provenance.porcelain);
+        writeStatus(sessionDir, status);
         log("Client benchmark " + status + " " + sessionDir);
-        return failures == 0 ? 0 : 1;
+        return "completed".equals(status) ? 0 : 1;
     }
 
     private static String oneRun(Options options, Run run, Path sessionDir, Path fixture, int index) throws Exception {
@@ -140,6 +147,8 @@ public final class ClientBenchmark {
         String failure = "";
         ControlLines.Message completed = null;
         List<ControlLines.Message> messages = List.of();
+        ClientEnd clientEnd = new ClientEnd(false, false, false, -1);
+        ServerEnd serverEnd = new ServerEnd(-1, false, false);
         try {
             resetLogs(workDir);
             run.server = new ProcessBuilder(command)
@@ -196,7 +205,10 @@ public final class ClientBenchmark {
             }
             marks.put("completed", millis(origin));
             run.control.send(ControlLines.command("DISCONNECT"));
-            awaitClient(run, "EXITING", DISCONNECT_MS);
+            ControlLines.Message exiting = awaitClient(run, "EXITING", DISCONNECT_MS);
+            if (exiting == null || "FAILED".equals(exiting.type)) {
+                throw failed(exiting, "client-disconnect");
+            }
             marks.put("disconnect", millis(origin));
         } catch (IOException | RuntimeException exception) {
             failure = exception instanceof java.net.SocketTimeoutException
@@ -206,15 +218,20 @@ public final class ClientBenchmark {
         } finally {
             if (run.control != null) {
                 messages = run.control.messages();
+                long movingAt = run.control.arrivedAt("MOVING");
+                if (movingAt >= 0L) {
+                    marks.put("clientMoving", TimeUnit.NANOSECONDS.toMillis(movingAt - origin));
+                }
             }
-            stopClient(run, options.instanceDir);
-            stopServer(run);
+            clientEnd = stopClient(run, options.instanceDir);
+            serverEnd = stopServer(run);
             if (run.control != null) {
                 run.control.close();
                 run.control = null;
             }
         }
-        return evidence(options, workDir, index, regionsBefore, marks, messages, completed, failure);
+        return evidence(
+                options, workDir, index, regionsBefore, marks, messages, completed, failure, command, clientEnd, serverEnd);
     }
 
     private static String evidence(
@@ -225,7 +242,10 @@ public final class ClientBenchmark {
             Map<String, Long> marks,
             List<ControlLines.Message> messages,
             ControlLines.Message completed,
-            String failure) {
+            String failure,
+            List<String> command,
+            ClientEnd clientEnd,
+            ServerEnd serverEnd) {
         Path serverLog = workDir.resolve("logs/latest.log");
         String serverText = readQuiet(serverLog);
         Path clientLog = options.instanceDir.resolve("minecraft").resolve("logs").resolve("latest.log");
@@ -239,39 +259,46 @@ public final class ClientBenchmark {
         GenerationEvidence.Result generation = GenerationEvidence.read(serverText);
         String benchLine = benchLine(serverText);
         writeProgress(workDir.resolve("progress.txt"), messages);
-        String gc = gcSummary(workDir.resolve("gc.log"));
-        BenchmarkFiles.write(workDir.resolve("gc-summary.txt"), gc + "\n");
-        BenchmarkFiles.write(workDir.resolve("timings.properties"), timings(marks));
-        boolean jfrReady = !options.jfr || recordingPresent(workDir);
-        boolean serverEvidence = Files.isRegularFile(serverLog) && !serverText.isBlank();
-        boolean clientEvidence = Files.isRegularFile(savedClientLog) || Files.isRegularFile(workDir.resolve("client-prism.log"));
-        boolean windowClosed = benchLine != null;
-        String reason = failure;
-        if (reason.isEmpty() && generation.present && generation.generatedAfterReady > 0) {
-            reason = "generation";
-        }
-        if (reason.isEmpty() && regions.created > 0) {
-            reason = "generation";
-        }
-        if (reason.isEmpty() && !windowClosed) {
-            reason = "server-window";
-        }
-        if (reason.isEmpty() && !serverEvidence) {
-            reason = "server-log";
-        }
-        if (reason.isEmpty() && !clientEvidence) {
-            reason = "client-log";
-        }
-        if (reason.isEmpty() && !jfrReady) {
-            reason = "jfr";
-        }
+        String uptimeFrom = options.jfr ? ProfileEvidence.uptimeBound(workDir, options.workload, "fromSeconds") : "";
+        String uptimeTo = options.jfr ? ProfileEvidence.uptimeBound(workDir, options.workload, "toSeconds") : "";
+        String gc = ClientGc.summarize(readQuiet(workDir.resolve("gc.log")), marks.get("opened"), marks.get("closed"), uptimeFrom, uptimeTo);
+        String digs = preparationDigs(clientText);
+        String profileProblem = options.jfr ? ProfileEvidence.problem(workDir, options.workload, serverText) : "";
+        String workloadProperties = options.jfr
+                ? readQuiet(workDir.resolve("profiles").resolve(options.workload).resolve("1").resolve("workload.properties"))
+                : "";
+        org.gabbromc.gabbro.testkit.OptimizationEvidence.Result optimization =
+                org.gabbromc.gabbro.testkit.OptimizationEvidence.read(
+                        serverText,
+                        org.gabbromc.gabbro.testkit.OptimizationEvidence.requested(options.serverProperties),
+                        workloadProperties);
+        boolean startupRecording = command.stream().anyMatch(argument -> argument.contains("StartFlightRecording"));
+        ClientRunChecks.Input check = new ClientRunChecks.Input();
+        check.failure = failure;
+        check.exiting = first(messages, "EXITING") != null;
+        check.clientCompleted = completed != null && !"FAILED".equals(completed.type);
+        check.clientForced = clientEnd.forced;
+        check.clientDead = clientEnd.dead;
+        check.clientExitCode = clientEnd.exitCode;
+        check.serverForced = serverEnd.forced;
+        check.serverGraceful = serverEnd.graceful;
+        check.serverExitCode = serverEnd.exitCode;
+        check.serverLog = serverText;
+        check.benchLine = benchLine;
+        check.profile = options.jfr;
+        check.profileProblem = profileProblem;
+        check.startupRecording = startupRecording;
+        check.generated = (generation.present && generation.generatedAfterReady > 0) || regions.created > 0;
+        check.optimizationProblem = optimization.problem;
+        check.serverLogPresent = Files.isRegularFile(serverLog) && !serverText.isBlank();
+        check.clientLogPresent = Files.isRegularFile(savedClientLog) || Files.isRegularFile(workDir.resolve("client-prism.log"));
+        check.configProblem = configProblem(readQuiet(options.instanceDir.resolve("minecraft").resolve("options.txt")));
+        String reason = ClientRunChecks.reason(check);
         String status = reason.isEmpty() ? "completed" : (completed == null ? "incomplete" : "failed");
-        if (!reason.isEmpty() && completed == null) {
-            status = "incomplete";
-        }
-        if (!reason.isEmpty()) {
-            status = completed == null ? "incomplete" : "failed";
-        }
+        BenchmarkFiles.write(workDir.resolve("gc-summary.txt"), gc);
+        BenchmarkFiles.write(workDir.resolve("timings.properties"), timings(marks));
+        BenchmarkFiles.write(workDir.resolve("preparation-digs.txt"), digs);
+        BenchmarkFiles.write(workDir.resolve("launch-arguments.txt"), launchArguments(command, options));
         String startX = completed == null ? "unavailable" : completed.field("x");
         String startZ = completed == null ? "unavailable" : completed.field("z");
         ControlLines.Message prepared = first(messages, "PREPARED");
@@ -289,22 +316,29 @@ public final class ClientBenchmark {
         BenchmarkFiles.write(workDir.resolve("result.properties"),
                 "status=" + status + "\nreason=" + (reason.isEmpty() ? "none" : reason) + "\n"
                         + "generation=" + generationText + "\nnewRegions=" + regions.created
-                        + "\nchangedRegions=" + regions.changed + "\n");
+                        + "\nchangedRegions=" + regions.changed + "\n"
+                        + "serverExit=" + serverEnd.exitCode + "\n"
+                        + "serverGraceful=" + serverEnd.graceful + "\n"
+                        + "clientExit=" + clientEnd.exitCode + "\n"
+                        + "clientForced=" + clientEnd.forced + "\n"
+                        + "clientPidStale=" + clientEnd.stalePid + "\n"
+                        + "optimization=" + optimization.state + "\n"
+                        + "preparationDigs=" + digCount(digs) + "\n");
         return index + "\t" + status + "\t" + (reason.isEmpty() ? "none" : sanitize(reason))
                 + "\t" + options.workload + "\t" + options.warmupSeconds + "\t" + options.measureSeconds
                 + "\t" + options.jfr + "\t" + startX + "\t" + startZ + "\t" + endX + "\t" + endZ
                 + "\t" + laps + "\t" + distance + "\t" + ticks + "\t" + deviation
                 + "\t" + gap(marks, "prepared", "started") + "\t" + gap(marks, "started", "opened")
                 + "\t" + gap(marks, "opened", "closed") + "\t" + gap(marks, "closed", "completed")
+                + "\t" + gap(marks, "started", "clientMoving")
                 + "\t" + generationText + "\t" + regions.created + "\t" + regions.changed
                 + "\t" + (benchLine == null ? "unavailable" : sanitize(benchLine)) + "\n";
     }
 
-    private static List<String> serverCommand(Options options, Path workDir) {
-        List<String> command = JvmFlags.prefix(
-                options.javaExecutable, false, options.warmupSeconds, options.measureSeconds, options.jfr);
-        command.addAll(ServerProperties.jvmArguments(options.serverProperties));
-        if (options.jfr) {
+    static List<String> serverCommand(Path javaExecutable, Path workDir, boolean profile, String properties) {
+        List<String> command = JvmFlags.prefix(javaExecutable, false, 2, 5, false);
+        command.addAll(ServerProperties.jvmArguments(properties));
+        if (profile) {
             command.add("-D" + ProfileSession.DIRECTORY_PROPERTY + "="
                     + workDir.resolve("profiles").toAbsolutePath());
         }
@@ -317,6 +351,10 @@ public final class ClientBenchmark {
         command.add("--port");
         command.add(PORT);
         return command;
+    }
+
+    static List<String> serverCommand(Options options, Path workDir) {
+        return serverCommand(options.javaExecutable, workDir, options.jfr, options.serverProperties);
     }
 
     private static Process launchClient(Options options, Path workDir) throws IOException {
@@ -338,17 +376,42 @@ public final class ClientBenchmark {
                 .start();
     }
 
-    private static void stopClient(Run run, Path instanceDir) {
+    private static ClientEnd stopClient(Run run, Path instanceDir) {
+        Process launcher = run.client;
+        ProcessHandle game = null;
+        boolean stale = false;
         if (run.clientPid > 0) {
-            ProcessHandle.of(run.clientPid).ifPresent(handle -> {
-                if (ownedClient(handle, instanceDir, run.client)) {
-                    handle.descendants().forEach(ProcessHandle::destroy);
-                    handle.destroy();
+            ProcessHandle handle = ProcessHandle.of(run.clientPid).orElse(null);
+            if (handle != null && handle.isAlive()) {
+                if (ownedClient(handle, instanceDir, launcher)) {
+                    game = handle;
+                } else {
+                    stale = true;
                 }
-            });
+            }
         }
-        OwnedProcess.destroy(run.client);
+        boolean gameDead = OwnedProcess.waitUntilDead(game, 20_000L);
+        boolean forced = false;
+        if (!gameDead) {
+            forced = true;
+            if (game != null && game.isAlive()) {
+                game.descendants().forEach(ProcessHandle::destroy);
+                game.destroy();
+            }
+            gameDead = OwnedProcess.waitUntilDead(game, 8_000L);
+        }
+        boolean launcherDead = OwnedProcess.waitUntilDead(launcher, gameDead ? 5_000L : 1_000L);
+        if (!launcherDead) {
+            OwnedProcess.destroy(launcher);
+            launcherDead = launcher == null || !launcher.isAlive();
+        }
+        if (!gameDead || !launcherDead) {
+            throw new IllegalStateException("owned client is still running");
+        }
+        int code = forced ? -1 : 0;
         run.client = null;
+        run.clientPid = -1L;
+        return new ClientEnd(forced, stale, true, code);
     }
 
     static boolean ownedClient(ProcessHandle handle, Path instanceDir, Process launcher) {
@@ -363,11 +426,19 @@ public final class ClientBenchmark {
                 || launcher.pid() == handle.pid();
     }
 
-    private static void stopServer(Run run) {
+    private static ServerEnd stopServer(Run run) {
+        Process server = run.server;
+        boolean requested = false;
+        boolean waited = false;
+        boolean forced = false;
+        int code = -1;
         try {
-            if (run.serverIn != null && run.server != null && run.server.isAlive()) {
+            if (server != null && server.isAlive() && run.serverIn != null) {
                 writeLine(run.serverIn, "stop");
-                run.server.waitFor(120, TimeUnit.SECONDS);
+                requested = true;
+                waited = server.waitFor(120, TimeUnit.SECONDS);
+            } else if (server != null && !server.isAlive()) {
+                waited = true;
             }
         } catch (IOException | InterruptedException exception) {
             if (exception instanceof InterruptedException) {
@@ -376,9 +447,20 @@ public final class ClientBenchmark {
         } finally {
             closeQuietly(run.serverIn);
             run.serverIn = null;
+            if (server != null && server.isAlive()) {
+                forced = true;
+            }
             ServerLaunch.stopActive();
             run.server = null;
         }
+        if (server != null && server.isAlive()) {
+            throw new IllegalStateException("owned server is still running");
+        }
+        if (server != null) {
+            code = server.exitValue();
+        }
+        boolean graceful = requested && waited && !forced && code == 0;
+        return new ServerEnd(code, graceful, forced);
     }
 
     private static void cleanup(Run run) {
@@ -472,6 +554,8 @@ public final class ClientBenchmark {
         text.append("startToOpenMs=").append(gap(marks, "started", "opened")).append('\n');
         text.append("openToCloseMs=").append(gap(marks, "opened", "closed")).append('\n');
         text.append("closeToCompleteMs=").append(gap(marks, "closed", "completed")).append('\n');
+        text.append("startSentToClientMoveMs=").append(gap(marks, "started", "clientMoving")).append('\n');
+        text.append("note=startedOffsetMs is when START was written. clientMovingOffsetMs is when the client reported its first running tick.\n");
         return text.toString();
     }
 
@@ -492,26 +576,80 @@ public final class ClientBenchmark {
         }
     }
 
-    private static String gcSummary(Path gcLog) {
-        if (!Files.isRegularFile(gcLog)) {
-            return "unavailable";
+    private static String preparationDigs(String clientLog) {
+        StringBuilder text = new StringBuilder();
+        if (clientLog != null) {
+            for (String line : clientLog.split("\\R")) {
+                if (line.contains("GABBRO_TESTKIT_DIG")) {
+                    text.append(line.trim()).append('\n');
+                }
+            }
         }
-        GcLogSummary summary = GcLogSummary.parse(readQuiet(gcLog));
-        return "pauses=" + summary.pauses()
-                + " totalPauseMs=" + summary.totalPauseMs()
-                + " maxPauseMs=" + summary.maxPauseMs();
+        if (text.length() == 0) {
+            return "count=0\n";
+        }
+        return "count=" + digCount(text.toString()) + "\n" + text;
     }
 
-    private static boolean recordingPresent(Path workDir) {
-        Path root = workDir.resolve("profiles");
-        if (!Files.isDirectory(root)) {
-            return false;
+    private static int digCount(String digs) {
+        int count = 0;
+        for (String line : digs.split("\\R")) {
+            if (line.contains("GABBRO_TESTKIT_DIG")) {
+                count++;
+            }
         }
-        try (var walk = Files.walk(root)) {
-            return walk.anyMatch(path -> path.getFileName().toString().equals("recording.jfr") && Files.isRegularFile(path));
-        } catch (IOException exception) {
-            return false;
+        return count;
+    }
+
+    private static String launchArguments(List<String> server, Options options) {
+        String client = options.prismExecutable.toString().replace('\\', '/')
+                + " --launch gabbro-testkit --offline GabbroTestKit --server 127.0.0.1:" + PORT;
+        return "server=" + sanitize(String.join(" ", server)) + "\n"
+                + "client=" + sanitize(client) + "\n"
+                + "clientJvm=-XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics"
+                + " -Dgabbro.testkit.controlHost=127.0.0.1 -Dgabbro.testkit.serverHost=127.0.0.1"
+                + " -Dgabbro.testkit.serverPort=" + PORT + "\n"
+                + "token=omitted\n";
+    }
+
+    private static String configProblem(String options) {
+        if (options == null || options.isBlank()) {
+            return "options";
         }
+        if (!options.contains("customFpsLimit:30")
+                || !options.contains("pauseOnLostFocus:false")
+                || !options.contains("enableVsync:false")
+                || !options.contains("clouds:false")
+                || !options.contains("renderDistance:10")) {
+            return "options";
+        }
+        return "";
+    }
+
+    private static Provenance provenance(Options options) {
+        String revision = BenchmarkFiles.command(options.projectDir, 15, "git", "rev-parse", "HEAD");
+        String porcelain = BenchmarkFiles.command(options.projectDir, 15, "git", "status", "--porcelain");
+        String gitRevision = revision != null && revision.matches("[0-9a-fA-F]{7,64}") ? revision : "unavailable";
+        String dirty;
+        if ("unavailable".equals(gitRevision) || porcelain == null) {
+            dirty = "unavailable";
+        } else if (porcelain.isEmpty()) {
+            dirty = "false";
+        } else {
+            dirty = "true";
+        }
+        Path clientJava = options.clientJava;
+        if (clientJava.getFileName().toString().toLowerCase(java.util.Locale.ROOT).startsWith("javaw")) {
+            clientJava = clientJava.resolveSibling(clientJava.getFileName().toString().replace("javaw", "java"));
+        }
+        return new Provenance(
+                gitRevision,
+                dirty,
+                porcelain == null ? "unavailable\n" : porcelain + "\n",
+                BenchmarkFiles.sha256(options.upstreamJar),
+                BenchmarkFiles.sha256(options.babricZip),
+                BenchmarkFiles.javaVersion(options.javaExecutable),
+                BenchmarkFiles.javaVersion(clientJava));
     }
 
     private static ControlLines.Message first(List<ControlLines.Message> messages, String type) {
@@ -612,10 +750,18 @@ public final class ClientBenchmark {
         }
         text.append("\nbounds=").append(workload.bounds.minX).append(',').append(workload.bounds.maxX)
                 .append(',').append(workload.bounds.minZ).append(',').append(workload.bounds.maxZ).append('\n');
+        text.append("progressComparable=laps,waypoints,bounds,distance\n");
+        text.append("progressNote=lap count, waypoint order, fence, and distance can be compared. Positions are not required to match.\n");
         return text.toString();
     }
 
-    private static String manifest(String sessionId, Instant started, Options options, String fixtureHash, String status) {
+    private static String manifest(
+            String sessionId,
+            Instant started,
+            Options options,
+            String fixtureHash,
+            Provenance provenance,
+            String status) {
         String startedUtc = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
                 .withZone(ZoneOffset.UTC)
                 .format(started);
@@ -629,12 +775,22 @@ public final class ClientBenchmark {
                 + "fixture=" + FIXTURE + "\n"
                 + "fixtureLevelDatSha256=" + fixtureHash + "\n"
                 + "serverPort=" + PORT + "\n"
+                + "gitRevision=" + provenance.revision + "\n"
+                + "gitDirty=" + provenance.dirty + "\n"
+                + "upstreamJarSha256=" + provenance.upstreamSha + "\n"
+                + "babricZipSha256=" + provenance.babricSha + "\n"
                 + "clientJarSha256=" + BenchmarkFiles.sha256(options.clientJar) + "\n"
                 + "testkitJarSha256=" + BenchmarkFiles.sha256(options.testkitJar) + "\n"
                 + "gabbroJarSha256=" + BenchmarkFiles.sha256(options.gabbroJar) + "\n"
+                + "serverJavaVersion=" + provenance.serverJava + "\n"
+                + "clientJavaVersion=" + provenance.clientJava + "\n"
+                + "serverProperties=" + (options.serverProperties == null || options.serverProperties.isBlank()
+                        ? "none" : options.serverProperties) + "\n"
+                + "optimizationRequested=" + org.gabbromc.gabbro.testkit.OptimizationEvidence.requested(options.serverProperties) + "\n"
                 + "hostShared=true\n"
                 + "fpsLimit=30\n"
                 + "pauseOnLostFocus=false\n"
+                + "renderDistance=10\n"
                 + "clientJava=" + options.clientJava.toString().replace('\\', '/') + "\n"
                 + "status=" + status + "\n";
     }
@@ -642,7 +798,7 @@ public final class ClientBenchmark {
     private static String header() {
         return "run\tstatus\treason\tworkload\twarmupSeconds\tmeasureSeconds\tjfr\t"
                 + "startX\tstartZ\tendX\tendZ\tlaps\tdistance\tticks\tdeviation\t"
-                + "prepareToStartMs\tstartToOpenMs\topenToCloseMs\tcloseToCompleteMs\t"
+                + "prepareToStartMs\tstartToOpenMs\topenToCloseMs\tcloseToCompleteMs\tstartSentToClientMoveMs\t"
                 + "generation\tnewRegions\tchangedRegions\tbenchLine\n";
     }
 
@@ -657,6 +813,59 @@ public final class ClientBenchmark {
     private static void log(String message) {
         System.out.println(message);
         System.out.flush();
+    }
+
+    private static final class ClientEnd {
+        final boolean forced;
+        final boolean stalePid;
+        final boolean dead;
+        final int exitCode;
+
+        ClientEnd(boolean forced, boolean stalePid, boolean dead, int exitCode) {
+            this.forced = forced;
+            this.stalePid = stalePid;
+            this.dead = dead;
+            this.exitCode = exitCode;
+        }
+    }
+
+    private static final class ServerEnd {
+        final int exitCode;
+        final boolean graceful;
+        final boolean forced;
+
+        ServerEnd(int exitCode, boolean graceful, boolean forced) {
+            this.exitCode = exitCode;
+            this.graceful = graceful;
+            this.forced = forced;
+        }
+    }
+
+    private static final class Provenance {
+        final String revision;
+        final String dirty;
+        final String porcelain;
+        final String upstreamSha;
+        final String babricSha;
+        final String serverJava;
+        final String clientJava;
+
+        Provenance(
+                String revision,
+                String dirty,
+                String porcelain,
+                String upstreamSha,
+                String babricSha,
+                String serverJava,
+                String clientJava) {
+            this.revision = revision;
+            this.dirty = dirty;
+            this.porcelain = porcelain;
+            this.upstreamSha = upstreamSha;
+            this.babricSha = babricSha;
+            this.serverJava = serverJava;
+            this.clientJava = clientJava;
+        }
     }
 
     private static final class Run {

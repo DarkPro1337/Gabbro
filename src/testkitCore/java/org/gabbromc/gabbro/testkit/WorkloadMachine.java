@@ -106,7 +106,7 @@ public final class WorkloadMachine {
     private Step next(PlayerSample sample) {
         last = sample;
         if (phase == Phase.FAILED || phase == Phase.EXITING || phase == Phase.IDLE || phase == Phase.STOPPED) {
-            return Step.hold(phase, last, runningTicks, route);
+            return Step.hold(phase, last, runningTicks, route, 0F);
         }
         if (phase == Phase.PREPARING) {
             RouteJudge.Decision decision = route.approach(sample);
@@ -124,7 +124,7 @@ public final class WorkloadMachine {
             if (!decision.ok()) {
                 return failed(decision.fault);
             }
-            return Step.hold(phase, sample, runningTicks, route);
+            return Step.hold(phase, sample, runningTicks, route, decision.yaw);
         }
         runningTicks++;
         RouteJudge.Decision decision = workload.loop ? route.walk(sample) : route.hold(sample);
@@ -132,9 +132,9 @@ public final class WorkloadMachine {
             return failed(decision.fault);
         }
         if (!workload.loop) {
-            return Step.hold(phase, sample, runningTicks, route);
+            return Step.hold(phase, sample, runningTicks, route, decision.yaw);
         }
-        String report = runningTicks % 20L == 0L ? "PROGRESS" : null;
+        String report = runningTicks == 1L ? "MOVING" : (runningTicks % 20L == 0L ? "PROGRESS" : null);
         return new Step(phase, decision.moving, decision.yaw, report, sample, runningTicks, snapshot(decision), failure);
     }
 
@@ -171,6 +171,8 @@ public final class WorkloadMachine {
         fields.put("lap", Integer.toString(decision.laps));
         fields.put("distance", ControlLines.number(decision.distance));
         fields.put("deviation", Integer.toString(decision.deviations));
+        fields.put("yaw", ControlLines.number(decision.yaw));
+        fields.put("turn", ControlLines.number(decision.turn));
         return fields;
     }
 
@@ -203,14 +205,16 @@ public final class WorkloadMachine {
             this.failure = failure == null ? "" : failure;
         }
 
-        static Step hold(Phase phase, PlayerSample sample, long ticks, RouteJudge route) {
+        static Step hold(Phase phase, PlayerSample sample, long ticks, RouteJudge route, float yaw) {
             Map<String, String> fields = route == null
                     ? Map.of()
                     : Map.of(
                             "waypoint", "0",
                             "lap", Integer.toString(route.laps()),
-                            "distance", ControlLines.number(route.distance()));
-            return new Step(phase, false, 0F, null, sample, ticks, fields, "");
+                            "distance", ControlLines.number(route.distance()),
+                            "yaw", ControlLines.number(yaw),
+                            "turn", "0.000");
+            return new Step(phase, false, yaw, null, sample, ticks, fields, "");
         }
 
         static Step move(RouteJudge.Decision decision, Phase phase, PlayerSample sample, long ticks) {

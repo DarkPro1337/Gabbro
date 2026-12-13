@@ -48,6 +48,8 @@ public final class TestKitRuntime {
     private static int digX = Integer.MIN_VALUE;
     private static int digY = Integer.MIN_VALUE;
     private static int digZ = Integer.MIN_VALUE;
+    private static int loggedWaypoint = Integer.MIN_VALUE;
+    private static float loggedTurn;
 
     private TestKitRuntime() {
     }
@@ -97,6 +99,7 @@ public final class TestKitRuntime {
         if (exitDelay >= 0) {
             if (exitDelay == 0) {
                 minecraft.shutdown();
+                System.exit(0);
             }
             exitDelay--;
             return;
@@ -162,9 +165,11 @@ public final class TestKitRuntime {
             return;
         }
         WorkloadMachine.Step step = machine.tick(sample);
-        movement = step.moving
-                ? new Movement(true, 1F, step.yaw)
-                : new Movement(step.phase != WorkloadMachine.Phase.IDLE, 0F, 0F);
+        noteSteering(step);
+        boolean active = step.phase != WorkloadMachine.Phase.IDLE
+                && step.phase != WorkloadMachine.Phase.FAILED
+                && step.phase != WorkloadMachine.Phase.EXITING;
+        movement = new Movement(active, step.moving ? 1F : 0F, step.yaw);
         if (step.phase == WorkloadMachine.Phase.PREPARING) {
             if (digEmbedded(minecraft, minecraft.thePlayer)) {
                 machine.forgiveStall();
@@ -186,6 +191,40 @@ public final class TestKitRuntime {
 
     public static Movement movement() {
         return movement;
+    }
+
+    private static void noteSteering(WorkloadMachine.Step step) {
+        if (step.phase != WorkloadMachine.Phase.RUNNING || step.fields == null) {
+            return;
+        }
+        String waypoint = step.fields.get("waypoint");
+        String turnText = step.fields.get("turn");
+        String yaw = step.fields.get("yaw");
+        if (waypoint == null || turnText == null || yaw == null) {
+            return;
+        }
+        int index;
+        float turn;
+        try {
+            index = Integer.parseInt(waypoint);
+            turn = Float.parseFloat(turnText);
+        } catch (NumberFormatException exception) {
+            return;
+        }
+        boolean changed = loggedWaypoint != Integer.MIN_VALUE && index != loggedWaypoint;
+        boolean reversed = loggedTurn * turn < 0F && Math.abs(loggedTurn) >= 5F && Math.abs(turn) >= 5F;
+        if (changed || reversed) {
+            TestKitClient.LOGGER.info(
+                    "GABBRO_TESTKIT_STEER waypoint={} yaw={} turn={} reversal={}",
+                    index,
+                    yaw,
+                    turnText,
+                    reversed);
+        }
+        loggedWaypoint = index;
+        if (turn != 0F) {
+            loggedTurn = turn;
+        }
     }
 
     private static void drain(Minecraft minecraft) {
@@ -210,7 +249,11 @@ public final class TestKitRuntime {
         }
         pending = null;
         switch (message.type) {
-            case "PREPARE" -> machine.prepare(message.field("workload"), sample(minecraft).dimension);
+            case "PREPARE" -> {
+                loggedWaypoint = Integer.MIN_VALUE;
+                loggedTurn = 0F;
+                machine.prepare(message.field("workload"), sample(minecraft).dimension);
+            }
             case "START" -> machine.start();
             case "STOP" -> {
                 machine.stop();
@@ -264,6 +307,7 @@ public final class TestKitRuntime {
             digX = x;
             digY = y;
             digZ = z;
+            TestKitClient.LOGGER.info("GABBRO_TESTKIT_DIG x={} y={} z={} id={}", x, y, z, block.id());
             minecraft.playerController.startDestroyBlock(pos, Side.TOP, 0.5D, 0.5D, false);
         } else {
             minecraft.playerController.continueDestroyBlock(pos, Side.TOP, 0.5D, 0.5D);

@@ -49,9 +49,9 @@ PowerShell needs the quotes. Other properties:
 
 ## What the client does
 
-Both workloads join `127.0.0.1:35583` through `Minecraft.setServer`. The client waits until the player, the multiplayer world, and the chunk under the player are usable and the screen is clear. It then walks to the first point with held forward input and stops. Inside the 0.75 block arrival radius it releases forward so it can come to rest. Within 1.5 blocks it only stops treating a slow step as a lack of progress, and it keeps steering if it is still outside 0.75. That preparation finishes before the server arms the window. When the block ahead is one step higher and the two blocks above it are clear, the client holds jump. Spawn can place the player inside solid leaves. While preparing, the client breaks a collidable block it is standing inside, using the normal dig action, until it can fall or walk. That is the same break control a player uses. It does not teleport.
+Both workloads join `127.0.0.1:35583` through `Minecraft.setServer`. The client waits until the player, the multiplayer world, and the chunk under the player are usable and the screen is clear. It then walks to the first point with held forward input and stops. Inside the 0.75 block arrival radius it releases forward and keeps that hold until it has settled, or until it leaves the 1.25 block idle limit. Within 1.5 blocks it only stops treating a slow step as a lack of progress. The first heading is applied immediately. After that, yaw changes by at most 15 degrees per client tick along the shortest arc, including across -180 and +180. Forward is released while more than 45 degrees of turn remain, so a corner is a turn and then a walk, not a camera flip. A route point is accepted once the player is inside 0.80 blocks and is not targeted again if momentum carries the player past it. That preparation finishes before the server arms the window. When the block ahead is one step higher and the two blocks above it are clear, the client holds jump. Spawn can place the player inside solid leaves. While preparing, the client breaks a collidable block it is standing inside, using the normal dig action, until it can fall or walk. Each new block is logged as `GABBRO_TESTKIT_DIG` and copied to `preparation-digs.txt`. That is the same break control a player uses. It does not teleport.
 
-Movement, or the idle hold, starts when the server logs `GABBRO_BENCH_ARMED` or, for a JFR run, `GABBRO_PROFILE_READY`. It continues through warmup and measurement. When the existing window closes, TestKit releases the inputs, disconnects, and the orchestrator stops the server. Login and the initial chunk reception are not part of the steady-state window.
+Movement, or the idle hold, starts when the server logs `GABBRO_BENCH_ARMED` or, for a JFR run, `GABBRO_PROFILE_READY`. It continues through warmup and measurement. When the existing window closes, TestKit releases the inputs, disconnects, calls `Minecraft.shutdown()`, and then `System.exit(0)` so the game process ends. The orchestrator destroys the Prism process it started only after that game process has exited. Destroying the game process is not a completed run. The orchestrator then stops the server. Login and the initial chunk reception are not part of the steady-state window.
 
 The client settings written for every run are a 854 by 480 window, pause-on-focus off, vsync off, a 30 FPS cap, clouds off, reduced particles, render distance 10, and master volume 0. The offline name is `GabbroTestKit`.
 
@@ -66,11 +66,15 @@ The client settings written for every run are a 854 by 480 window, pause-on-focu
 3. (-25, 56)
 4. (-9, 56)
 
-The controller walks to each block center and then the next. Arrival is 0.80 blocks. The allowed floored blocks are X -32 through 15 and Z 16 through 63. The same four points are used for every configuration. There is no pathfinder. A player that stops making progress, jumps more than 4 blocks horizontally or 6 blocks vertically in one client tick, changes dimension, or leaves the fence fails the run. Leaving the straight segment by more than 2.5 blocks is recorded and does not by itself fail the run.
+The controller walks to each block center and then the next. Arrival is 0.80 blocks and is accepted once. `progress.txt` records `yaw` and `turn` on progress lines so a review can see that the heading did not reverse every tick. The client log also records `GABBRO_TESTKIT_STEER` when the waypoint changes or the applied turn reverses by at least 5 degrees. Those fields are not a performance series. Lap count, waypoint order, the fence, and distance can be compared across repeated runs. Positions are not required to match. The allowed floored blocks are X -32 through 15 and Z 16 through 63. The same four points are used for every configuration. There is no pathfinder. A player that stops making progress, jumps more than 4 blocks horizontally or 6 blocks vertically in one client tick, changes dimension, or leaves the fence fails the run. Leaving the straight segment by more than 2.5 blocks is recorded and does not by itself fail the run.
 
 ## Server window
 
-Unprofiled runs send `gabbro-bench window <warmup> <measure>`. Profiled runs send `profile <workload> <warmup> <measure>`. Both use the server's existing window and, when requested, the existing JFR profile path. TestKit does not record a second MSPT series.
+Unprofiled runs send `gabbro-bench window <warmup> <measure>`. Profiled runs send `profile <workload> <warmup> <measure>`. The server JVM does not get `-XX:StartFlightRecording`. The profile command starts the one workload recording. A completed profile run requires `GABBRO_PROFILE_COMPLETED`, a non-empty readable `recording.jfr`, and completed `metrics.properties`, `gc.properties`, and `workload.properties`. TestKit does not record a second MSPT series.
+
+`startedOffsetMs` is when the orchestrator writes `START`. `clientMovingOffsetMs` is when the client reports its first running tick. The difference is `startSentToClientMoveMs`. The send time is not the moment the player starts moving.
+
+`gc-summary.txt` has two lines. `process` counts every pause in the server GC log. `window` counts pauses inside the measurement window. A profiled window uses the JVM uptime bounds in `gc.properties`. An unprofiled window uses the harness offsets from process start and is labeled `approximate`. Startup, preparation, and shutdown pauses stay on the process line.
 
 The session directory records the offsets between client preparation, client action start, window open, window close, and client completion. One window is one server JVM. A failed or incomplete client does not become a completed measurement.
 
@@ -82,7 +86,7 @@ The orchestrator listens on `127.0.0.1`. The client connects. Lines are UTF-8 an
 
 ## Evidence
 
-Each invocation writes `run/benchmarks/sessions/<session>/`. `status.txt` stays `incomplete` until the server log, the client log, the scenario, and the launch configuration are present and the window closed. The summary is `summary.tsv`. `client-manifest.properties` records the fixture hash, the client and server JAR hashes, and `hostShared=true`. The launch file omits the session token. Raw recordings, the Prism instance, and the world copy stay under `run/` or the Prism data directory and are not committed.
+Each invocation writes `run/benchmarks/sessions/<session>/`. `status.txt` stays `incomplete` until the manifest and the run evidence have been written, and it is written last. `completed` also requires server exit 0, `GABBRO_SHUTDOWN_COMPLETE` after a normal `stop`, no fatal server line, the measurement line before shutdown, client `COMPLETED` and `EXITING`, and a client process that exited without being destroyed. A forced kill is recorded and is not a completed run. The summary is `summary.tsv`. `client-manifest.properties` records the Git revision, dirty state, server JAR, Babric zip, client JAR, and TestKit JAR hashes, both JVM versions, the requested server properties, and `hostShared=true`. The launch file omits the session token. If the server logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup`, that flag must match the requested `-Dgabbro.optimization.loaded-chunk-lookup` value and `workload.properties` when a profile wrote one. This branch's server does not log that line, so the state stays `unavailable`. Requesting `true` without the line fails the run. Raw recordings, the Prism instance, and the world copy stay under `run/` or the Prism data directory and are not committed.
 
 ## Limits
 
@@ -101,4 +105,13 @@ git switch -c experiment/testkit-loaded-chunk
 git merge origin/feature/loaded-chunk-lookup
 ```
 
-Resolve any conflicts in favor of keeping both the TestKit files and the loaded-chunk server changes. Do not push `experiment/testkit-loaded-chunk`. Run the same `clientBenchmark` workload, warmup, measure, and runs twice, with the same fixture and the same client, changing only the server property that branch documents for the optimization. Keep the two session directories. Do not merge those results into the historical M2.1 or M2.2 tables.
+Resolve any conflicts in favor of keeping both the TestKit files and the loaded-chunk server changes. Do not push `experiment/testkit-loaded-chunk`. Run the same workload, warmup, measure, runs, and client twice. Change only the server property. Keep the two session directories. Do not merge those results into the historical M2.1 or M2.2 tables.
+
+```bat
+.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=connected-idle" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=false"
+.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=connected-idle" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=true"
+.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=spawn-neighborhood" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=false"
+.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=spawn-neighborhood" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=true"
+```
+
+On this branch the `true` command fails closed, because the server does not report the optimization. Use those four commands on the integration branch, where the server logs the flag.

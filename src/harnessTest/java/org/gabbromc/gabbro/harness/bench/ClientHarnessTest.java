@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
+import jdk.jfr.Recording;
 import org.gabbromc.gabbro.testkit.ControlLines;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +51,106 @@ class ClientHarnessTest {
                     "44444444-4444-4444-4444-444444444444", 5_000L));
             client.join(2_000L);
         }
+    }
+
+    @Test
+    void profileLaunchDoesNotStartASecondRecording(@TempDir Path directory) {
+        List<String> command = ClientBenchmark.serverCommand(Path.of("java"), directory, true, "");
+        assertTrue(command.stream().noneMatch(argument -> argument.contains("StartFlightRecording")));
+        assertTrue(command.stream().anyMatch(argument -> argument.contains("gabbro.profile.directory")));
+    }
+
+    @Test
+    void completionRequiresExitShutdownAndClientDisconnect() {
+        ClientRunChecks.Input input = healthy();
+        assertEquals("", ClientRunChecks.reason(input));
+        input.exiting = false;
+        assertEquals("client-disconnect", ClientRunChecks.reason(input));
+        input = healthy();
+        input.clientForced = true;
+        input.clientExitCode = -1;
+        assertEquals("client-exit", ClientRunChecks.reason(input));
+        input = healthy();
+        input.serverForced = true;
+        input.serverGraceful = false;
+        assertEquals("server-shutdown", ClientRunChecks.reason(input));
+        input = healthy();
+        input.serverExitCode = 1;
+        input.serverGraceful = false;
+        assertEquals("server-shutdown", ClientRunChecks.reason(input));
+        input = healthy();
+        input.serverLog = input.serverLog.replace("GABBRO_SHUTDOWN_COMPLETE", "GABBRO_SHUTDOWN_ABORTED");
+        assertEquals("server-shutdown", ClientRunChecks.reason(input));
+        input = healthy();
+        input.failure = "stuck";
+        assertEquals("stuck", ClientRunChecks.reason(input));
+        input = healthy();
+        input.startupRecording = true;
+        assertEquals("jfr", ClientRunChecks.reason(input));
+    }
+
+    @Test
+    void gcSummarySeparatesTheProcessFromTheWindow() {
+        String log = "[1.000s][info][gc     ] GC(0) Pause Young (Normal) 1.500ms\n"
+                + "[10.000s][info][gc     ] GC(1) Pause Young (Normal) 4.000ms\n";
+        String approximate = ClientGc.summarize(log, 9_000L, 11_000L, "", "");
+        assertTrue(approximate.contains("process scope=process"));
+        assertTrue(approximate.contains("pauses=2"));
+        assertTrue(approximate.contains("clock=approximate-process-start"));
+        assertTrue(approximate.contains("label=approximate"));
+        assertTrue(approximate.contains("pauses=1"));
+        String profiled = ClientGc.summarize(log, null, null, "0.5", "1.5");
+        assertTrue(profiled.contains("clock=jvm-uptime"));
+        assertTrue(profiled.contains("label=profile-boundaries"));
+        assertFalse(profiled.contains("label=approximate"));
+    }
+
+    @Test
+    void profileEvidenceRequiresTheCompletedRecording() throws Exception {
+        Path directory = Files.createTempDirectory("gabbro-profile-evidence");
+        try {
+            assertProfileEvidence(directory);
+        } finally {
+            deleteQuietly(directory);
+        }
+    }
+
+    private static void assertProfileEvidence(Path directory) throws Exception {
+        assertEquals(
+                "missing GABBRO_PROFILE_COMPLETED",
+                ProfileEvidence.problem(directory, "connected-idle", "server"));
+        Path evidence = directory.resolve("profiles").resolve("connected-idle").resolve("1");
+        Files.createDirectories(evidence);
+        Path recording = evidence.resolve("recording.jfr");
+        try (Recording flight = new Recording()) {
+            flight.start();
+            flight.stop();
+            flight.dump(recording);
+        }
+        Files.writeString(evidence.resolve("metrics.properties"), "status=completed\n");
+        Files.writeString(evidence.resolve("workload.properties"), "status=completed\n");
+        Files.writeString(evidence.resolve("gc.properties"), "fromSeconds=1.0\ntoSeconds=6.0\n");
+        String log = "GABBRO_PROFILE_COMPLETED workload=connected-idle directory=session\n";
+        assertEquals("", ProfileEvidence.problem(directory, "connected-idle", log));
+        Path broken = directory.resolve("broken");
+        Path brokenEvidence = broken.resolve("profiles").resolve("connected-idle").resolve("1");
+        Files.createDirectories(brokenEvidence);
+        Files.write(brokenEvidence.resolve("recording.jfr"), new byte[] {1, 2, 3, 4});
+        Files.writeString(brokenEvidence.resolve("metrics.properties"), "status=completed\n");
+        Files.writeString(brokenEvidence.resolve("workload.properties"), "status=completed\n");
+        Files.writeString(brokenEvidence.resolve("gc.properties"), "fromSeconds=1.0\n");
+        assertEquals("recording is unreadable", ProfileEvidence.problem(broken, "connected-idle", log));
+    }
+
+    @Test
+    void instanceCommandDoesNotMatchAnUnrelatedProcess() {
+        assertFalse(ClientInstance.commandUsesInstance("java -jar server.jar", "C:/Prism/instances/gabbro-testkit"));
+        assertTrue(ClientInstance.commandUsesInstance(
+                "prismlauncher.exe --launch gabbro-testkit --offline GabbroTestKit",
+                "C:/Prism/instances/gabbro-testkit"));
+        assertFalse(ClientInstance.commandUsesInstance(
+                "javaw.exe -Duser.dir=C:/Prism/instances/Better than Adventure!",
+                "C:/Prism/instances/gabbro-testkit"));
     }
 
     @Test
@@ -154,6 +255,50 @@ class ClientHarnessTest {
             text.append(String.format("%02x", value));
         }
         return text.toString();
+    }
+
+    private static ClientRunChecks.Input healthy() {
+        ClientRunChecks.Input input = new ClientRunChecks.Input();
+        input.exiting = true;
+        input.clientCompleted = true;
+        input.clientDead = true;
+        input.clientExitCode = 0;
+        input.serverGraceful = true;
+        input.serverExitCode = 0;
+        input.serverLog = """
+                Loading Minecraft 8.0.1 with Fabric Loader 0.18.4-bta.11
+                \t- gabbro 0.0.1-SNAPSHOT
+                Compatibility level set to JAVA_17
+                GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                Preparing level "baseline"
+                Starting Minecraft server on 127.0.0.1:35583
+                Done (10ns)!
+                [00:00:01] [Gabbro/INFO]: GABBRO_BENCH_OPEN index=1 warmupSeconds=2 measureSeconds=5
+                [00:00:06] [Gabbro/INFO]: GABBRO_BENCH index=1 elapsedMs=5003 count=101 meanMspt=4.591 p50=4.516 p95=5.487 p99=7.274 max=7.597 over50ms=0 tps=20.004 window=101 meanIntervalMs=49.991 intervalMinusMeanMs=45.400 wallMs=5049 nominalMs=5000 overshootMs=49 lastReturnMs=5003 effectiveTps=20.001
+                [00:00:07] [Gabbro/INFO]: GABBRO_SHUTDOWN_BEGIN
+                Stopping server
+                Saving chunks
+                GABBRO_SHUTDOWN_COMPLETE
+                GABBRO_TICK_STATS count=101 meanMspt=4.591 p50=4.516 p95=5.487 p99=7.274 max=7.597 over50ms=0 tps=20.004 window=101
+                """;
+        input.benchLine = "GABBRO_BENCH index=1";
+        input.serverLogPresent = true;
+        input.clientLogPresent = true;
+        return input;
+    }
+
+    private static void deleteQuietly(Path directory) {
+        try (var walk = Files.walk(directory)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (Exception ignored) {
+                    // A JFR dump can keep the file mapped until the process exits.
+                }
+            });
+        } catch (Exception ignored) {
+            // The assertions already ran.
+        }
     }
 
     private static void writeJdk(Path home, String version) throws Exception {

@@ -35,6 +35,7 @@ final class ClientInstance {
         if (!"gabbro-testkit".equals(name)) {
             throw new IllegalArgumentException("TestKit instance directory must be named gabbro-testkit");
         }
+        requireIdle(instanceDir);
         Files.createDirectories(instanceDir);
         extract(instanceZip, instanceDir);
         Path pack = instanceDir.resolve("mmc-pack.json");
@@ -52,6 +53,28 @@ final class ClientInstance {
         Files.writeString(instanceDir.resolve("patches").resolve("custom.jarmod.bta.json"), jarmodPatch());
         Files.writeString(instanceDir.resolve("instance.cfg"), instanceConfig(javaPath, jvmArgs));
         Files.writeString(instanceDir.resolve("minecraft").resolve("options.txt"), options());
+    }
+
+    static void requireIdle(Path instanceDir) {
+        String needle = instanceDir.toAbsolutePath().toString().replace('\\', '/').toLowerCase(Locale.ROOT);
+        for (ProcessHandle handle : ProcessHandle.allProcesses().toList()) {
+            if (!handle.isAlive()) {
+                continue;
+            }
+            String command = handle.info().commandLine().orElse("").replace('\\', '/').toLowerCase(Locale.ROOT);
+            if (commandUsesInstance(command, needle)) {
+                throw new IllegalStateException("disposable instance is still in use by pid " + handle.pid());
+            }
+        }
+    }
+
+    static boolean commandUsesInstance(String command, String instancePath) {
+        if (command == null || command.isBlank()) {
+            return false;
+        }
+        String text = command.replace('\\', '/').toLowerCase(Locale.ROOT);
+        String path = instancePath.replace('\\', '/').toLowerCase(Locale.ROOT);
+        return text.contains(path) || text.contains("--launch gabbro-testkit") || text.contains("--launch=gabbro-testkit");
     }
 
     static String launchConfig(String javaPath, int width, int height, int fpsLimit, boolean pauseOnLostFocus) {

@@ -24,6 +24,7 @@ final class ControlServer implements AutoCloseable {
     private final Object monitor = new Object();
     private Socket socket;
     private BufferedWriter writer;
+    private final java.util.LinkedHashMap<String, Long> arrivedAt = new java.util.LinkedHashMap<>();
     private volatile boolean closed;
     private long clientPid = -1L;
 
@@ -47,6 +48,14 @@ final class ControlServer implements AutoCloseable {
 
     long clientPid() {
         return clientPid;
+    }
+
+    /** Nanoseconds from {@link System#nanoTime()} when this type was first read. {@code -1} if it never arrived. */
+    long arrivedAt(String type) {
+        synchronized (monitor) {
+            Long value = arrivedAt.get(type);
+            return value == null ? -1L : value;
+        }
     }
 
     List<ControlLines.Message> messages() {
@@ -117,6 +126,7 @@ final class ControlServer implements AutoCloseable {
                 }
                 synchronized (monitor) {
                     messages.add(message);
+                    arrivedAt.putIfAbsent(message.type, System.nanoTime());
                     monitor.notifyAll();
                 }
             }

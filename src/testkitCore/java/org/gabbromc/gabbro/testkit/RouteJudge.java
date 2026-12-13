@@ -38,6 +38,10 @@ public final class RouteJudge {
     private int progressTicks;
     private double progressBest = Double.POSITIVE_INFINITY;
     private boolean failed;
+    private boolean holding;
+    private boolean headingLocked;
+    private float lockedYaw;
+    private final Steering steering = new Steering();
 
     public RouteJudge(List<Waypoint> waypoints, RouteBounds bounds, int dimension, boolean loop) {
         if (waypoints == null || waypoints.isEmpty()) {
@@ -60,7 +64,12 @@ public final class RouteJudge {
         Waypoint target = waypoints.get(0);
         double remaining = PlayerSample.horizontal(sample.x, sample.z, target.centerX(), target.centerZ());
         boolean slow = previous != null && step(sample) < 0.05D;
-        coasting = remaining <= ARRIVE;
+        if (remaining <= ARRIVE) {
+            holding = true;
+        } else if (remaining > IDLE_LIMIT || (holding && slow && remaining > ARRIVE)) {
+            holding = false;
+        }
+        coasting = holding;
         if (coasting || remaining <= BRAKE) {
             progressBest = Math.min(progressBest, remaining);
             progressTicks = 0;
@@ -110,7 +119,7 @@ public final class RouteJudge {
         }
         addTravel(sample);
         previous = sample;
-        return new Decision(Fault.NONE, true, false, 0F, index, laps, distance, deviations, maxDeviation);
+        return new Decision(Fault.NONE, true, false, steering.yaw(), 0F, index, laps, distance, deviations, maxDeviation);
     }
 
     public Decision walk(PlayerSample sample) {
@@ -140,12 +149,14 @@ public final class RouteJudge {
         noteDeviation(sample, target);
         if (remaining <= WALK_TOLERANCE) {
             advance();
+            headingLocked = false;
             target = waypoints.get(index);
             progressBest = Double.POSITIVE_INFINITY;
             progressTicks = 0;
             stuckTicks = 0;
+            remaining = PlayerSample.horizontal(sample.x, sample.z, target.centerX(), target.centerZ());
         }
-        return moving(sample, target, true, false);
+        return moving(sample, target, true, false, desiredYaw(sample, target, remaining));
     }
 
     public void forgiveStall() {
@@ -162,10 +173,45 @@ public final class RouteJudge {
     }
 
     private Decision moving(PlayerSample sample, Waypoint target, boolean moving, boolean settled) {
+        float desired = Heading.yawToward(sample.x, sample.z, target.centerX(), target.centerZ());
+        if (!moving) {
+            addTravel(sample);
+            previous = sample;
+            return new Decision(Fault.NONE, settled, false, steering.yaw(), 0F, index, laps, distance, deviations, maxDeviation);
+        }
+        return moving(sample, target, true, settled, desired);
+    }
+
+    private Decision moving(PlayerSample sample, Waypoint target, boolean moving, boolean settled, float desired) {
         addTravel(sample);
         previous = sample;
-        float yaw = moving ? Heading.yawToward(sample.x, sample.z, target.centerX(), target.centerZ()) : 0F;
-        return new Decision(Fault.NONE, settled, moving, yaw, index, laps, distance, deviations, maxDeviation);
+        boolean release = moving && steering.releaseForward(desired);
+        float yaw = steering.advance(desired);
+        return new Decision(
+                Fault.NONE,
+                settled,
+                moving && !release,
+                yaw,
+                steering.applied(),
+                index,
+                laps,
+                distance,
+                deviations,
+                maxDeviation);
+    }
+
+    private float desiredYaw(PlayerSample sample, Waypoint target, double remaining) {
+        if (remaining > BRAKE) {
+            headingLocked = false;
+        }
+        if (!headingLocked && remaining <= 1.0D) {
+            headingLocked = true;
+            lockedYaw = Heading.yawToward(sample.x, sample.z, target.centerX(), target.centerZ());
+        }
+        if (headingLocked) {
+            return lockedYaw;
+        }
+        return Heading.yawToward(sample.x, sample.z, target.centerX(), target.centerZ());
     }
 
     private Decision guard(PlayerSample sample) {
@@ -237,7 +283,7 @@ public final class RouteJudge {
 
     private Decision fail(Fault fault) {
         failed = true;
-        return new Decision(fault, false, false, 0F, index, laps, distance, deviations, maxDeviation);
+        return new Decision(fault, false, false, 0F, 0F, index, laps, distance, deviations, maxDeviation);
     }
 
     static double segmentDistance(double x, double z, double ax, double az, double bx, double bz) {
@@ -272,6 +318,7 @@ public final class RouteJudge {
         public final boolean settled;
         public final boolean moving;
         public final float yaw;
+        public final float turn;
         public final int waypointIndex;
         public final int laps;
         public final double distance;
@@ -283,6 +330,7 @@ public final class RouteJudge {
                 boolean settled,
                 boolean moving,
                 float yaw,
+                float turn,
                 int waypointIndex,
                 int laps,
                 double distance,
@@ -292,6 +340,7 @@ public final class RouteJudge {
             this.settled = settled;
             this.moving = moving;
             this.yaw = yaw;
+            this.turn = turn;
             this.waypointIndex = waypointIndex;
             this.laps = laps;
             this.distance = distance;

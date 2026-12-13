@@ -30,4 +30,31 @@ final class OwnedProcess {
     static boolean alive(Process process) {
         return process != null && process.isAlive();
     }
+
+    static boolean waitUntilDead(Process process, long timeoutMillis) {
+        if (!alive(process)) {
+            return true;
+        }
+        try {
+            return process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return !process.isAlive();
+        }
+    }
+
+    static boolean waitUntilDead(ProcessHandle handle, long timeoutMillis) {
+        if (handle == null || !handle.isAlive()) {
+            return true;
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        try {
+            while (handle.isAlive() && System.nanoTime() < deadline) {
+                Thread.sleep(200L);
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
+        return !handle.isAlive();
+    }
 }
