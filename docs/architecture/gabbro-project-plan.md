@@ -360,6 +360,8 @@ Scheduled upstream checks may open a PR with a report, but must not publish rele
 
 Apache-2.0 is proposed for independently developed Gabbro code (or MIT if a minimal license is preferred). It does not apply to Minecraft, Better than Adventure!, or third-party libraries. Mojang/Microsoft and the BTA authors have independent rights. The availability of an unobfuscated JAR does not make its source code open source.
 
+Clarification, 2026-12-13: the maintainer adopted the standard MIT License for Gabbro's original code, Copyright (c) 2026 Artem Chernykh. The Apache-2.0 alternative in the proposal above was not selected for that code. Third-party files keep their own licenses. See `LICENSE` and `THIRD_PARTY_NOTICES.md`. Clarification from the BTA team remains outstanding. The proposal paragraph is unchanged.
+
 ### Suitable for publication
 
 - Independently written APIs, algorithms, hooks, and launcher code.
