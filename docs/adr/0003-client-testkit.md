@@ -19,7 +19,8 @@ The mod injects three points in the BTA 8.0.1 client, with Mixin `remap` false:
 | `net.minecraft.client.Minecraft.startGame` | `()V` at HEAD | `setServer(String, int)` to the loopback benchmark |
 | `net.minecraft.client.Minecraft.startGame` | `()V` at RETURN | Force pause-on-focus off, vsync off, clouds off, Discord RPC off, and a 30 FPS cap |
 | `net.minecraft.client.Minecraft.runTick` | `()V` at HEAD | Readiness, workload steps, and commands |
-| `net.minecraft.client.input.PlayerInput.tick` | `(Lnet/minecraft/core/entity/player/Player;)V` at RETURN | Set `moveForward` and yaw after the key handler |
+| `net.minecraft.client.input.PlayerInput.tick` | `(Lnet/minecraft/core/entity/player/Player;)V` at RETURN | Set `moveForward`, jump for a one-block step, and yaw after the key handler |
+| `net.minecraft.core.entity.Entity.moveRelative` | `(FFF)V` at HEAD | Reapply yaw and the forward argument, because the living update overwrites yaw after input is sampled |
 
 Movement uses that input and the existing client simulation. The mod does not teleport the player and does not write movement packets. Readiness is a non-null local player, a `WorldClientMP`, a null screen, the chunk under the player loaded, and the overworld. Disconnect calls `WorldClientMP.sendQuittingDisconnectingPacket()` and then `Minecraft.shutdown()`.
 
