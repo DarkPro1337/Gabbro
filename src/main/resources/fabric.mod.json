@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "Gabbro",
   "description": "Server-side lifecycle and tick instrumentation for Better than Adventure.",
+  "license": "MIT",
   "environment": "server",
   "entrypoints": {
     "server": [

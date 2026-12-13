@@ -1,5 +1,7 @@
 # Gabbro
 
+> Not an official Minecraft product. Not approved by or associated with Mojang, Microsoft, or the Better than Adventure! team.
+
 Gabbro is an experimental server-side mod for [Better than Adventure!](https://www.betterthanadventure.net/). The idea is to bring some of what Paper and Lithium do for modern Minecraft to BTA, with a small plugin API eventually.
 
 I'm currently working on server performance. Gabbro uses Babric and Mixin to patch the existing server, so there's no separate server implementation to maintain. I'd like existing BTA clients and worlds to keep working without modification.
@@ -62,4 +64,6 @@ The development tasks use disposable worlds under `run/`. They aren't intended f
 
 ## License
 
-The project license is still undecided. Gabbro is unofficial and isn't affiliated with the BTA team or Mojang. The repository does not distribute BTA itself.
+Gabbro's original code is licensed under the [MIT License](LICENSE). See [Third-party notices](THIRD_PARTY_NOTICES.md) for separately licensed components.
+
+Gabbro does not distribute Minecraft or BTA game binaries or assets.
