@@ -25,6 +25,14 @@ These instructions apply repository-wide unless a more specific `AGENTS.md` appl
 - Preserve Markdown line breaks when submitting multiline content through GitHub CLI. Prefer `--body-file` using UTF-8 without BOM. Verify the stored body when practical.
 - Keep proposals, verified status, and historical measurements distinct. Update their authoritative documents when facts change. Do not duplicate changing status, checksums, or benchmark tables here.
 
+### README
+
+Keep README.md short and useful to someone visiting the repository for the first time. Cover the project's purpose, current status, build instructions, and links to documentation.
+
+Update it when user-facing functionality, requirements, or project status changes. Detailed implementation notes, test output, benchmark results, checksums, and milestone progress belong in their respective documents or GitHub issues.
+
+Use plain technical English. Avoid promotional language, unnecessary headings, repeated disclaimers, and generic summaries.
+
 ## 3. Upstream analysis
 
 Local, non-distributed inputs:
