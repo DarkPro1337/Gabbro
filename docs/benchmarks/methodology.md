@@ -237,6 +237,12 @@ A disposable tooling check, with no connected player, is `.\gradlew.bat profileS
 
 The 12 Dec 2026 session that used the console commands above is `docs/benchmarks/m2.1-findings.md`. That write-up is one manual JVM. It is not a formal repetition of the idle baseline.
 
+## Client TestKit workloads
+
+`clientBenchmark` is a separate workload category. It connects a disposable BTA 8.0.1 client that carries the Gabbro TestKit mod. Those runs are not part of the idle baseline and are not combined with the manual connected-player sessions in the M2.1 or M2.2 findings. A TestKit client is not an unmodified-client compatibility check.
+
+The client prepares, then the server arms its existing window. For both MVP workloads the client action starts when warmup is armed and continues until the window closes. Login and the initial chunk download stay outside that window. The same warmup and measurement durations are used for every configuration in a comparison. Details, the spawn route, and the one-time Prism setup are in `docs/testkit.md`.
+
 ## What this workload cannot answer
 
 An empty server does not fill `NetworkManager`'s packet lists, does not call `PlayerServer.tickSendChunks()` for a connected player, and does not stream chunks. A quiet spawn also may not fill the lighting queue. Those paths can be described from bytecode and still have no measured cost here.
