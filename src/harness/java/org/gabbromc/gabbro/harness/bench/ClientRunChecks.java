@@ -23,7 +23,16 @@ final class ClientRunChecks {
         if (!input.clientCompleted) {
             return "client-complete";
         }
-        if (input.clientForced || !input.clientDead || input.clientExitCode != 0) {
+        if (!input.serverDisconnect) {
+            return "server-disconnect";
+        }
+        if (input.clientForced || !input.clientDead) {
+            return "client-exit";
+        }
+        if (input.clientExitObserved && input.clientExitCode != 0) {
+            return "client-exit";
+        }
+        if (input.launcherExitObserved && input.launcherExitCode != 0) {
             return "client-exit";
         }
         if (input.serverForced || !input.serverGraceful || input.serverExitCode != 0) {
@@ -75,6 +84,10 @@ final class ClientRunChecks {
         return "";
     }
 
+    static boolean serverSawDisconnect(String log) {
+        return log != null && log.contains("lost connection: disconnect.quitting");
+    }
+
     private static String token(String failure) {
         String cleaned = failure.toLowerCase().replace('_', '-');
         int space = cleaned.indexOf(' ');
@@ -91,9 +104,13 @@ final class ClientRunChecks {
         String failure = "";
         boolean exiting;
         boolean clientCompleted;
+        boolean serverDisconnect;
         boolean clientForced;
         boolean clientDead;
+        boolean clientExitObserved;
         int clientExitCode = -1;
+        boolean launcherExitObserved;
+        int launcherExitCode = -1;
         boolean serverForced;
         boolean serverGraceful;
         int serverExitCode = -1;

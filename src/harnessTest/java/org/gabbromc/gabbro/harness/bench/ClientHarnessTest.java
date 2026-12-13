@@ -68,8 +68,27 @@ class ClientHarnessTest {
         assertEquals("client-disconnect", ClientRunChecks.reason(input));
         input = healthy();
         input.clientForced = true;
-        input.clientExitCode = -1;
         assertEquals("client-exit", ClientRunChecks.reason(input));
+        input = healthy();
+        input.clientDead = false;
+        assertEquals("client-exit", ClientRunChecks.reason(input));
+        input = healthy();
+        input.serverDisconnect = false;
+        assertEquals("server-disconnect", ClientRunChecks.reason(input));
+        input = healthy();
+        input.launcherExitObserved = true;
+        input.launcherExitCode = 0;
+        assertEquals("", ClientRunChecks.reason(input));
+        input.launcherExitCode = 3;
+        assertEquals("client-exit", ClientRunChecks.reason(input));
+        input = healthy();
+        input.clientExitObserved = true;
+        input.clientExitCode = 0;
+        assertEquals("", ClientRunChecks.reason(input));
+        input.clientExitCode = 1;
+        assertEquals("client-exit", ClientRunChecks.reason(input));
+        assertFalse(ClientRunChecks.serverSawDisconnect("GabbroTestKit lost connection: Internal exception"));
+        assertTrue(ClientRunChecks.serverSawDisconnect("GabbroTestKit lost connection: disconnect.quitting"));
         input = healthy();
         input.serverForced = true;
         input.serverGraceful = false;
@@ -151,6 +170,29 @@ class ClientHarnessTest {
         assertFalse(ClientInstance.commandUsesInstance(
                 "javaw.exe -Duser.dir=C:/Prism/instances/Better than Adventure!",
                 "C:/Prism/instances/gabbro-testkit"));
+    }
+
+    @Test
+    void exitStatusUsesTheProcessCodeAndDoesNotInventZero() throws Exception {
+        assertEquals("unavailable", ClientProcesses.exitStatus(null));
+        String executable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty("java.class.path");
+        Process exiting = new ProcessBuilder(executable, "-cp", classpath, ClientHarnessTest.class.getName(), "exit", "3")
+                .redirectErrorStream(true)
+                .start();
+        assertTrue(exiting.waitFor(15, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("3", ClientProcesses.exitStatus(exiting));
+        Process running = sleeper(executable, classpath);
+        try {
+            assertEquals("unavailable", ClientProcesses.exitStatus(running));
+            ClientProcesses.Selection selection = ClientProcesses.selectGame(
+                    running.toHandle(), Path.of("gabbro-testkit"), null);
+            assertTrue(selection.stale);
+            assertNull(selection.game);
+            assertTrue(running.isAlive());
+        } finally {
+            OwnedProcess.destroy(running);
+        }
     }
 
     @Test
@@ -244,6 +286,9 @@ class ClientHarnessTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if ("exit".equals(args[0])) {
+            System.exit(Integer.parseInt(args[1]));
+        }
         Thread.sleep(Long.parseLong(args[0]));
     }
 
@@ -261,8 +306,8 @@ class ClientHarnessTest {
         ClientRunChecks.Input input = new ClientRunChecks.Input();
         input.exiting = true;
         input.clientCompleted = true;
+        input.serverDisconnect = true;
         input.clientDead = true;
-        input.clientExitCode = 0;
         input.serverGraceful = true;
         input.serverExitCode = 0;
         input.serverLog = """

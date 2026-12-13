@@ -147,7 +147,7 @@ public final class ClientBenchmark {
         String failure = "";
         ControlLines.Message completed = null;
         List<ControlLines.Message> messages = List.of();
-        ClientEnd clientEnd = new ClientEnd(false, false, false, -1);
+        ClientEnd clientEnd = ClientEnd.unknown();
         ServerEnd serverEnd = new ServerEnd(-1, false, false);
         try {
             resetLogs(workDir);
@@ -277,9 +277,13 @@ public final class ClientBenchmark {
         check.failure = failure;
         check.exiting = first(messages, "EXITING") != null;
         check.clientCompleted = completed != null && !"FAILED".equals(completed.type);
+        check.serverDisconnect = ClientRunChecks.serverSawDisconnect(serverText);
         check.clientForced = clientEnd.forced;
         check.clientDead = clientEnd.dead;
-        check.clientExitCode = clientEnd.exitCode;
+        check.clientExitObserved = ClientProcesses.observed(clientEnd.clientExit);
+        check.clientExitCode = check.clientExitObserved ? Integer.parseInt(clientEnd.clientExit) : -1;
+        check.launcherExitObserved = ClientProcesses.observed(clientEnd.launcherExit);
+        check.launcherExitCode = check.launcherExitObserved ? Integer.parseInt(clientEnd.launcherExit) : -1;
         check.serverForced = serverEnd.forced;
         check.serverGraceful = serverEnd.graceful;
         check.serverExitCode = serverEnd.exitCode;
@@ -319,7 +323,11 @@ public final class ClientBenchmark {
                         + "\nchangedRegions=" + regions.changed + "\n"
                         + "serverExit=" + serverEnd.exitCode + "\n"
                         + "serverGraceful=" + serverEnd.graceful + "\n"
-                        + "clientExit=" + clientEnd.exitCode + "\n"
+                        + "clientExit=" + clientEnd.clientExit + "\n"
+                        + "launcherExit=" + clientEnd.launcherExit + "\n"
+                        + "clientProtocol=" + (check.clientCompleted && check.exiting && check.serverDisconnect
+                                ? "graceful" : "incomplete") + "\n"
+                        + "clientTerminated=" + (clientEnd.dead && !clientEnd.forced) + "\n"
                         + "clientForced=" + clientEnd.forced + "\n"
                         + "clientPidStale=" + clientEnd.stalePid + "\n"
                         + "optimization=" + optimization.state + "\n"
@@ -378,18 +386,9 @@ public final class ClientBenchmark {
 
     private static ClientEnd stopClient(Run run, Path instanceDir) {
         Process launcher = run.client;
-        ProcessHandle game = null;
-        boolean stale = false;
-        if (run.clientPid > 0) {
-            ProcessHandle handle = ProcessHandle.of(run.clientPid).orElse(null);
-            if (handle != null && handle.isAlive()) {
-                if (ownedClient(handle, instanceDir, launcher)) {
-                    game = handle;
-                } else {
-                    stale = true;
-                }
-            }
-        }
+        ProcessHandle reported = run.clientPid > 0 ? ProcessHandle.of(run.clientPid).orElse(null) : null;
+        ClientProcesses.Selection selection = ClientProcesses.selectGame(reported, instanceDir, launcher);
+        ProcessHandle game = selection.game;
         boolean gameDead = OwnedProcess.waitUntilDead(game, 20_000L);
         boolean forced = false;
         if (!gameDead) {
@@ -402,16 +401,21 @@ public final class ClientBenchmark {
         }
         boolean launcherDead = OwnedProcess.waitUntilDead(launcher, gameDead ? 5_000L : 1_000L);
         if (!launcherDead) {
+            forced = true;
             OwnedProcess.destroy(launcher);
             launcherDead = launcher == null || !launcher.isAlive();
         }
         if (!gameDead || !launcherDead) {
             throw new IllegalStateException("owned client is still running");
         }
-        int code = forced ? -1 : 0;
+        String launcherExit = ClientProcesses.exitStatus(launcher);
+        String clientExit = ClientProcesses.UNAVAILABLE;
+        if (launcher != null && run.clientPid == launcher.pid()) {
+            clientExit = launcherExit;
+        }
         run.client = null;
         run.clientPid = -1L;
-        return new ClientEnd(forced, stale, true, code);
+        return new ClientEnd(forced, selection.stale, true, clientExit, launcherExit);
     }
 
     static boolean ownedClient(ProcessHandle handle, Path instanceDir, Process launcher) {
@@ -819,13 +823,19 @@ public final class ClientBenchmark {
         final boolean forced;
         final boolean stalePid;
         final boolean dead;
-        final int exitCode;
+        final String clientExit;
+        final String launcherExit;
 
-        ClientEnd(boolean forced, boolean stalePid, boolean dead, int exitCode) {
+        ClientEnd(boolean forced, boolean stalePid, boolean dead, String clientExit, String launcherExit) {
             this.forced = forced;
             this.stalePid = stalePid;
             this.dead = dead;
-            this.exitCode = exitCode;
+            this.clientExit = clientExit;
+            this.launcherExit = launcherExit;
+        }
+
+        static ClientEnd unknown() {
+            return new ClientEnd(false, false, false, ClientProcesses.UNAVAILABLE, ClientProcesses.UNAVAILABLE);
         }
     }
 
