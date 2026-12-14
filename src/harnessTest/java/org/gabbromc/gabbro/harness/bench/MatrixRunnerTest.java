@@ -64,6 +64,7 @@ class MatrixRunnerTest {
         Map<String, String> difference = column(pairs, "metric", "meanMspt");
         assertEquals("6.000", difference.get("difference"));
         assertEquals("B-then-A", difference.get("executionOrder"));
+        assertEquals("B-then-A", difference.get("acceptedOrder"));
         assertEquals("10.000", difference.get("valueA"));
         assertEquals("4.000", difference.get("valueB"));
         Path association = outcome.directory.resolve("cells/a/attempt-1.association.properties");
@@ -73,6 +74,39 @@ class MatrixRunnerTest {
         Path session = project.resolve("run/benchmarks/sessions").resolve(sessions.sessionIds.get(1));
         assertTrue(Files.isDirectory(session));
         assertFalse(session.startsWith(outcome.directory));
+    }
+
+    @Test
+    void continuationKeepsPlannedOrderWhenTheAcceptedSessionOrderDiffers(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        FakeSessions first = new FakeSessions(project);
+        first.modes.add("fail");
+        first.modes.add("accept");
+        first.means.add("10.000");
+        first.means.add("4.000");
+        MatrixRunner.Outcome failed = MatrixRunner.run(
+                harness.options, pairSpec(), null, first, harness.identity(pairSpec()));
+        assertEquals("incomplete", failed.status);
+        FakeSessions second = new FakeSessions(project);
+        second.means.add("8.000");
+        MatrixRunner.Outcome continued = MatrixRunner.run(
+                harness.options, null, failed.matrixId, second, harness.identity(pairSpec()));
+        assertEquals("completed", continued.status);
+        assertTrue(Files.isRegularFile(failed.directory.resolve("cells/a/attempt-1.result.properties")));
+        assertTrue(Files.isRegularFile(failed.directory.resolve("cells/a/attempt-2.result.properties")));
+        String plan = Files.readString(continued.directory.resolve("plan.properties"));
+        assertEquals("A-then-B", value(plan, "pair.idle.executionOrder"));
+        Map<String, String> row = column(Files.readString(continued.directory.resolve("pairs.tsv")), "metric", "meanMspt");
+        assertEquals("A-then-B", row.get("executionOrder"));
+        assertEquals("B-then-A", row.get("acceptedOrder"));
+        assertTrue(row.get("sessionB").compareTo(row.get("sessionA")) < 0);
+        assertEquals("8.000", row.get("valueA"));
+        assertEquals("4.000", row.get("valueB"));
+        assertEquals("4.000", row.get("difference"));
+        String summary = Files.readString(continued.directory.resolve("summary.properties"));
+        assertEquals("value(cellA)-value(cellB)", value(summary, "differenceSign"));
+        assertEquals("planned-cell-order", value(summary, "executionOrder"));
+        assertEquals("chronology-of-accepted-session-ids", value(summary, "acceptedOrder"));
     }
 
     @Test
@@ -276,6 +310,7 @@ class MatrixRunnerTest {
                 "current",
                 "current",
                 jfr,
+                "A-then-B",
                 "A-then-B",
                 2L,
                 5L,

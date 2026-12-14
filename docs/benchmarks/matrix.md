@@ -38,7 +38,7 @@ order idle-on
 order idle-off
 ```
 
-`order` is the chronological execution. `pair` names cell A and cell B. A/B means A is listed before B in `order`. B/A means B is listed first. The runner does not infer a pair from timestamps, from adjacency in a result file, or from the loaded-chunk property.
+`order` is the planned cell sequence. `pair` names cell A and cell B. `executionOrder` records that plan: `A-then-B` when cell A is earlier in `order`, and `B-then-A` when cell B is earlier. `acceptedOrder` records the chronology of the two accepted session ids. A rejected attempt that is retried can make the accepted sessions occur in the other order. The runner does not infer a pair from timestamps, from adjacency in a result file, or from the loaded-chunk property.
 
 Identifiers are short lowercase tokens. Configurations, workloads, cells, pairs, and order entries cannot repeat. Every cell appears once in `order`. A cell belongs to at most one pair. The two cells in a pair use the same workload. Workload names are `connected-idle` and `spawn-neighborhood`.
 
@@ -72,7 +72,7 @@ An accepted cell, a comparable pair, and a complete matrix are separate. A pair 
 
 ## Difference and aggregation
 
-For a comparable pair the difference of a metric is `value(cell A) - value(cell B)`. The sign does not flip when B runs first. A negative difference means A recorded a lower value than B. The runner does not decide whether that is an improvement.
+For a comparable pair the difference of a metric is `value(cell A) - value(cell B)`. The sign does not flip when the planned order is B-then-A, and it does not flip when a retry makes the accepted session for B earlier than the accepted session for A. A negative difference means A recorded a lower value than B. The runner does not decide whether that is an improvement.
 
 Published metrics are mean MSPT, p50, p95, p99, maximum, ticks over 50 ms, effective TPS, the measurement-window GC pauses, and the workload evidence that both cells actually recorded. A metric that is missing or `unavailable` on either cell is omitted. It is not treated as zero.
 
@@ -98,7 +98,7 @@ Do not pass `gabbro.bench.workload`, `gabbro.bench.warmup`, `gabbro.bench.measur
 
 Continuation requires the same specification bytes and the same execution identity: Git revision, dirty state, porcelain hash, Gabbro JAR, TestKit JAR, upstream JAR, Babric zip, client JAR, fixture id and `level.dat` hash, server and client JVM versions, the pinned server JVM arguments, and the specification hash. A mismatch refuses the run and does not launch a server or a client. Start a new matrix for a different environment.
 
-Accepted cells are not rerun. If an accepted session directory is gone, or its evidence no longer meets acceptance, continuation stops instead of inventing that evidence. A failed or incomplete cell is retried with a new session id and the same cell id. The earlier attempt stays on disk.
+Accepted cells are not rerun. If an accepted session directory is gone, or its evidence no longer meets acceptance, continuation stops instead of inventing that evidence. A failed or incomplete cell is retried with a new session id and the same cell id. The earlier attempt stays on disk. Continuation keeps `executionOrder` as the planned cell sequence. The published `acceptedOrder` follows the session ids that were actually accepted.
 
 If a session finished and the matrix result file was not written, continuation judges the recorded session. A session that still meets acceptance is kept. It is not run again. A missing session is not reconstructed.
 

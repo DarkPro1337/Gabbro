@@ -134,14 +134,17 @@ final class MatrixEvidence {
             int indexA = spec.order.indexOf(pair.cellA);
             int indexB = spec.order.indexOf(pair.cellB);
             String execution = indexA < indexB ? "A-then-B" : "B-then-A";
+            String accepted = a != null && b != null && a.accepted && b.accepted
+                    ? acceptedSessionOrder(a.sessionId, b.sessionId)
+                    : "";
             if (a == null || b == null || !a.accepted || !b.accepted) {
                 String reason = incompleteReason(pair, a, b);
-                results.add(PairResult.withheld(pair, a, b, execution, "incomplete", reason));
+                results.add(PairResult.withheld(pair, a, b, execution, accepted, "incomplete", reason));
                 continue;
             }
             String incompatible = incompatible(a, b);
             if (!incompatible.isEmpty()) {
-                results.add(PairResult.withheld(pair, a, b, execution, "incompatible", incompatible));
+                results.add(PairResult.withheld(pair, a, b, execution, accepted, "incompatible", incompatible));
                 continue;
             }
             List<Metric> metrics = new ArrayList<>();
@@ -169,6 +172,7 @@ final class MatrixEvidence {
                     spec.configurations.get(b.configurationId).artifact,
                     a.jfr,
                     execution,
+                    accepted,
                     a.warmupSeconds,
                     a.measureSeconds,
                     metrics));
@@ -204,7 +208,8 @@ final class MatrixEvidence {
     static String pairsTable(List<PairResult> pairs) {
         StringBuilder text = new StringBuilder();
         text.append("pair\tstatus\treason\tcellA\tcellB\tsessionA\tsessionB\tworkload\tconfigurationA\t")
-                .append("configurationB\tartifactA\tartifactB\tjfr\texecutionOrder\tmetric\tvalueA\tvalueB\tdifference\n");
+                .append("configurationB\tartifactA\tartifactB\tjfr\texecutionOrder\tacceptedOrder\t")
+                .append("metric\tvalueA\tvalueB\tdifference\n");
         for (PairResult pair : pairs) {
             if (!"comparable".equals(pair.status)) {
                 text.append(row(pair, "none", "", "", ""));
@@ -220,6 +225,8 @@ final class MatrixEvidence {
     static String summary(List<PairResult> pairs) {
         StringBuilder text = new StringBuilder();
         text.append("differenceSign=value(cellA)-value(cellB)\n");
+        text.append("executionOrder=planned-cell-order\n");
+        text.append("acceptedOrder=chronology-of-accepted-session-ids\n");
         text.append("classification=not-evaluated\n");
         text.append("note=A negative difference means cell A recorded a lower value than cell B. ")
                 .append("This file does not decide whether a difference is an improvement.\n");
@@ -727,6 +734,29 @@ final class MatrixEvidence {
         }
     }
 
+    static String acceptedSessionOrder(String sessionA, String sessionB) {
+        String left = sessionTime(sessionA);
+        String right = sessionTime(sessionB);
+        if (left.isEmpty() || right.isEmpty()) {
+            return "unavailable";
+        }
+        int compared = left.compareTo(right);
+        if (compared < 0) {
+            return "A-then-B";
+        }
+        if (compared > 0) {
+            return "B-then-A";
+        }
+        return "same-timestamp";
+    }
+
+    private static String sessionTime(String sessionId) {
+        if (sessionId == null || !sessionId.matches("\\d{8}T\\d{9}Z-[0-9a-f]{8}")) {
+            return "";
+        }
+        return sessionId.substring(0, sessionId.indexOf('-'));
+    }
+
     private static String incompleteReason(
             MatrixSpecification.Pair pair, Observation a, Observation b) {
         if (a == null || !a.accepted) {
@@ -759,7 +789,8 @@ final class MatrixEvidence {
                 + empty(pair.sessionA) + "\t" + empty(pair.sessionB) + "\t" + empty(pair.workload) + "\t"
                 + empty(pair.configurationA) + "\t" + empty(pair.configurationB) + "\t"
                 + empty(pair.artifactA) + "\t" + empty(pair.artifactB) + "\t" + pair.jfr + "\t"
-                + pair.executionOrder + "\t" + metric + "\t" + valueA + "\t" + valueB + "\t" + difference + "\n";
+                + pair.executionOrder + "\t" + empty(pair.acceptedOrder) + "\t"
+                + metric + "\t" + valueA + "\t" + valueB + "\t" + difference + "\n";
     }
 
     private static String shown(String value) {
@@ -883,6 +914,7 @@ final class MatrixEvidence {
         final String artifactB;
         final boolean jfr;
         final String executionOrder;
+        final String acceptedOrder;
         final long warmupSeconds;
         final long measureSeconds;
         final List<Metric> metrics;
@@ -902,6 +934,7 @@ final class MatrixEvidence {
                 String artifactB,
                 boolean jfr,
                 String executionOrder,
+                String acceptedOrder,
                 long warmupSeconds,
                 long measureSeconds,
                 List<Metric> metrics) {
@@ -919,6 +952,7 @@ final class MatrixEvidence {
             this.artifactB = artifactB;
             this.jfr = jfr;
             this.executionOrder = executionOrder;
+            this.acceptedOrder = acceptedOrder == null ? "" : acceptedOrder;
             this.warmupSeconds = warmupSeconds;
             this.measureSeconds = measureSeconds;
             this.metrics = List.copyOf(metrics);
@@ -929,6 +963,7 @@ final class MatrixEvidence {
                 Observation a,
                 Observation b,
                 String execution,
+                String acceptedOrder,
                 String status,
                 String reason) {
             return new PairResult(
@@ -946,6 +981,7 @@ final class MatrixEvidence {
                     "",
                     a != null && a.jfr,
                     execution,
+                    acceptedOrder,
                     a == null ? 0L : a.warmupSeconds,
                     a == null ? 0L : a.measureSeconds,
                     List.of());
