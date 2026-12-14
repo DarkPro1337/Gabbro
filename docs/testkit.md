@@ -78,7 +78,7 @@ Unprofiled runs send `gabbro-bench window <warmup> <measure>`. Profiled runs sen
 
 The session directory records the offsets between client preparation, client action start, window open, window close, and client completion. One window is one server JVM. A failed or incomplete client does not become a completed measurement.
 
-If the server log contains `GABBRO_CHUNK_GENERATION`, a shutdown count above the ready count fails these two workloads. This branch does not emit that line. A new region file after the run also fails the run. A rewritten region file is recorded, because a chunk save is not new terrain. A missing generation line stays unavailable. It is not stored as zero.
+The integrated server logs `GABBRO_CHUNK_GENERATION` at ready and at shutdown. A shutdown count above the ready count fails these two workloads. A new region file after the run also fails the run. A rewritten region file is recorded, because a chunk save is not new terrain. A missing generation line stays unavailable. It is not stored as zero.
 
 ## Control channel
 
@@ -86,32 +86,16 @@ The orchestrator listens on `127.0.0.1`. The client connects. Lines are UTF-8 an
 
 ## Evidence
 
-Each invocation writes `run/benchmarks/sessions/<session>/`. `status.txt` stays `incomplete` until the manifest and the run evidence have been written, and it is written last. `completed` also requires server exit 0, `GABBRO_SHUTDOWN_COMPLETE` after a normal `stop`, no fatal server line, the measurement line before shutdown, client `COMPLETED` and `EXITING`, the server line `lost connection: disconnect.quitting`, and confirmed termination of the owned client without destroying it. Prism writes `Process exited with code N` for the game. That number is `clientExit` when the line is present. A missing line stays `unavailable` and is not stored as zero. `launcherExit` is Prism's own process code when Prism exits by itself. Stopping Prism after the game has already exited is `launcherForced` and does not supply either code. `clientProtocol=graceful` means the client messages and the server disconnect agreed. Destroying the game is recorded and is not a completed run. A live pid that does not belong to this instance is left alone. The summary is `summary.tsv`. `client-manifest.properties` records the Git revision, dirty state, server JAR, Babric zip, client JAR, and TestKit JAR hashes, both JVM versions, the requested server properties, and `hostShared=true`. The launch file omits the session token. If the server logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup`, that flag must match the requested `-Dgabbro.optimization.loaded-chunk-lookup` value and `workload.properties` when a profile wrote one. This branch's server does not log that line, so the state stays `unavailable`. Requesting `true` without the line fails the run. Raw recordings, the Prism instance, and the world copy stay under `run/` or the Prism data directory and are not committed.
+Each invocation writes `run/benchmarks/sessions/<session>/`. `status.txt` stays `incomplete` until the manifest and the run evidence have been written, and it is written last. `completed` also requires server exit 0, `GABBRO_SHUTDOWN_COMPLETE` after a normal `stop`, no fatal server line, the measurement line before shutdown, client `COMPLETED` and `EXITING`, the server line `lost connection: disconnect.quitting`, and confirmed termination of the owned client without destroying it. Prism writes `Process exited with code N` for the game. That number is `clientExit` when the line is present. A missing line stays `unavailable` and is not stored as zero. `launcherExit` is Prism's own process code when Prism exits by itself. Stopping Prism after the game has already exited is `launcherForced` and does not supply either code. `clientProtocol=graceful` means the client messages and the server disconnect agreed. Destroying the game is recorded and is not a completed run. A live pid that does not belong to this instance is left alone. The summary is `summary.tsv`. `client-manifest.properties` records the Git revision, dirty state, server JAR, Babric zip, client JAR, and TestKit JAR hashes, both JVM versions, the requested server properties, and `hostShared=true`. The launch file omits the session token. The integrated server logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true|false`. That flag must match the requested `-Dgabbro.optimization.loaded-chunk-lookup` value, or the default `false` when the property is absent, and `workload.properties` when a profile wrote one. `enabled=true` also requires `applied=true` before the server is ready. Requesting `true` without the enabled line fails the run. Raw recordings, the Prism instance, and the world copy stay under `run/` or the Prism data directory and are not committed.
 
 ## Limits
 
 The client and the server share one workstation. A 30 FPS cap avoids an uncapped renderer. The client still processes packets once per frame, so that cap is part of the comparison and must stay the same for every configuration. Identical waypoints do not make the simulation deterministic.
 
-Passing `gabbro.bench.serverProperties` only checks the tokens and adds `-D` flags. It does not enable loaded-chunk lookup. That comparison belongs on a local integration branch, described below. Do not push that branch as part of this work.
-
-## Later loaded-chunk comparison
-
-After this branch is available locally, a temporary integration branch can combine it with the loaded-chunk work without publishing that combination:
+Passing `gabbro.bench.serverProperties` checks the tokens and adds `-D` flags on that one server. `gabbro.diagnostic.loaded-chunk-consistency` is rejected. Loaded-chunk lookup is integrated on current `dev`. A single session can request it directly:
 
 ```bat
-git fetch origin
-git switch --detach origin/feature/client-testkit
-git switch -c experiment/testkit-loaded-chunk
-git merge origin/feature/loaded-chunk-lookup
+.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=connected-idle" "-Pgabbro.bench.warmup=2" "-Pgabbro.bench.measure=5" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=true"
 ```
 
-Resolve any conflicts in favor of keeping both the TestKit files and the loaded-chunk server changes. Do not push `experiment/testkit-loaded-chunk`. Run the same workload, warmup, measure, runs, and client twice. Change only the server property. Keep the two session directories. Do not merge those results into the historical M2.1 or M2.2 tables.
-
-```bat
-.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=connected-idle" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=false"
-.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=connected-idle" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=true"
-.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=spawn-neighborhood" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=false"
-.\gradlew.bat clientBenchmark --console=plain "-Pgabbro.bench.workload=spawn-neighborhood" "-Pgabbro.bench.warmup=10" "-Pgabbro.bench.measure=120" "-Pgabbro.bench.serverProperties=gabbro.optimization.loaded-chunk-lookup=true"
-```
-
-On this branch the `true` command fails closed, because the server does not report the optimization. Use those four commands on the integration branch, where the server logs the flag.
+Ordered pairs belong to `clientBenchmarkMatrix`. The specification, continuation, and acceptance rules are in [the matrix runner](benchmarks/matrix.md). Historical M2.1 and M2.2 tables stay as they were recorded. A new matrix does not rewrite them.

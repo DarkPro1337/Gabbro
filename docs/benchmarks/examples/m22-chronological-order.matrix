@@ -1,0 +1,72 @@
+# Chronological order of the accepted 14 Dec 2026 twelve-session matrix.
+# Pair membership is explicit. Execution order is the order lines.
+# A is the enabled lookup and B is the disabled lookup, so the published
+# difference is enabled minus disabled whichever cell ran first.
+# The lap, distance, and tick bounds below describe that 120-second window.
+# They are not universal requirements. A shorter window uses its own bounds.
+
+format=1
+warmupSeconds=10
+measureSeconds=120
+jfr=false
+
+configuration lookup-on
+serverProperties=gabbro.optimization.loaded-chunk-lookup=true
+artifact=current
+
+configuration lookup-off
+serverProperties=gabbro.optimization.loaded-chunk-lookup=false
+artifact=current
+
+workload connected-idle
+minLaps=0
+maxLaps=0
+minClientTicks=2000
+maxClientTicks=2800
+maxFenceViolations=0
+requireNoGeneration=true
+
+workload spawn-neighborhood
+minLaps=6
+maxLaps=6
+requireWaypointOrder=true
+maxDeviationCount=0
+minDistance=300
+maxDistance=330
+minClientTicks=2000
+maxClientTicks=2800
+maxFenceViolations=0
+requireNoGeneration=true
+
+cell idle-on-1 configuration=lookup-on workload=connected-idle
+cell idle-off-1 configuration=lookup-off workload=connected-idle
+cell move-on-1 configuration=lookup-on workload=spawn-neighborhood
+cell move-off-1 configuration=lookup-off workload=spawn-neighborhood
+cell idle-off-2 configuration=lookup-off workload=connected-idle
+cell idle-on-2 configuration=lookup-on workload=connected-idle
+cell move-off-2 configuration=lookup-off workload=spawn-neighborhood
+cell move-on-2 configuration=lookup-on workload=spawn-neighborhood
+cell idle-off-3 configuration=lookup-off workload=connected-idle
+cell idle-on-3 configuration=lookup-on workload=connected-idle
+cell move-off-3 configuration=lookup-off workload=spawn-neighborhood
+cell move-on-3 configuration=lookup-on workload=spawn-neighborhood
+
+pair idle-1 a=idle-on-1 b=idle-off-1
+pair move-1 a=move-on-1 b=move-off-1
+pair idle-2 a=idle-on-2 b=idle-off-2
+pair move-2 a=move-on-2 b=move-off-2
+pair idle-3 a=idle-on-3 b=idle-off-3
+pair move-3 a=move-on-3 b=move-off-3
+
+order idle-on-1
+order idle-off-1
+order move-on-1
+order move-off-1
+order idle-off-2
+order idle-on-2
+order move-off-2
+order move-on-2
+order idle-off-3
+order idle-on-3
+order move-off-3
+order move-on-3

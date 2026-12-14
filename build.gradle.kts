@@ -938,6 +938,50 @@ tasks.register<JavaExec>("clientBenchmark") {
     })
 }
 
+tasks.register<JavaExec>("clientBenchmarkMatrix") {
+    group = "gabbro"
+    description = "Runs an ordered paired TestKit matrix through the existing client benchmark."
+    dependsOn(verifyBabric, verifyClient, gabbroJar, testkitJar, "compileHarnessJava")
+    classpath = harnessSource.runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.harness.bench.MatrixRunner")
+    workingDir = rootDir
+    javaLauncher.set(serverLauncher)
+    outputs.upToDateWhen { false }
+    argumentProviders.add(object : CommandLineArgumentProvider {
+        override fun asArguments(): Iterable<String> {
+            rejectConsistencyDiagnostic()
+            val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+            val gabbro = gabbroJar.get().archiveFile.get().asFile
+            val testkit = testkitJar.get().archiveFile.get().asFile
+            val arguments = mutableListOf(
+                "--project-dir", rootDir.absolutePath,
+                "--java", javaExecutable.absolutePath,
+                "--upstream-jar", upstreamJar.asFile.absolutePath,
+                "--babric-zip", babricZip.asFile.absolutePath,
+                "--gabbro-jar", gabbro.absolutePath,
+                "--testkit-jar", testkit.absolutePath,
+                "--client-jar", clientJar.asFile.absolutePath,
+                "--instance-zip", clientInstanceZip.asFile.absolutePath,
+            )
+            for ((property, argument) in listOf(
+                "matrix" to "matrix",
+                "matrixId" to "matrix-id",
+                "prism" to "prism",
+                "prismData" to "prism-data",
+                "instance" to "instance",
+                "clientJava" to "client-java",
+            )) {
+                val supplied = suppliedProperty("gabbro.bench.$property")
+                arguments += "--$argument-raw"
+                arguments += supplied.first
+                arguments += "--$argument-supplied"
+                arguments += supplied.second
+            }
+            return arguments
+        }
+    })
+}
+
 tasks.register<JavaExec>("benchmark") {
     group = "gabbro"
     description = "Runs idle benchmark configurations. Omitting gabbro.bench.configs runs original, Babric, and Gabbro."
