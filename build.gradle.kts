@@ -40,15 +40,29 @@ tasks.withType<Test>().configureEach {
 
 val harnessSource = sourceSets.create("harness")
 val harnessTestSource = sourceSets.create("harnessTest")
+val testkitCoreSource = sourceSets.create("testkitCore")
+val testkitSource = sourceSets.create("testkit")
 
 sourceSets.named("main") {
     compileClasspath += harnessSource.output
     runtimeClasspath += harnessSource.output
 }
 
+sourceSets.named("harness") {
+    compileClasspath += testkitCoreSource.output
+    runtimeClasspath += testkitCoreSource.output
+}
+
 sourceSets.named("harnessTest") {
     compileClasspath += harnessSource.output
     runtimeClasspath += harnessSource.output
+    compileClasspath += testkitCoreSource.output
+    runtimeClasspath += testkitCoreSource.output
+}
+
+sourceSets.named("testkit") {
+    compileClasspath += testkitCoreSource.output
+    runtimeClasspath += testkitCoreSource.output
 }
 
 val upstreamLockFile = layout.projectDirectory.file("upstream.lock")
@@ -72,6 +86,10 @@ val upstreamProperties = loadProperties(upstreamLockFile.asFile)
 val babricProperties = loadProperties(babricLockFile.asFile)
 val upstreamJar = layout.projectDirectory.file(requireProperty(upstreamProperties, "path"))
 val babricZip = layout.projectDirectory.file(requireProperty(babricProperties, "zip-path"))
+val clientLockFile = layout.projectDirectory.file("client.lock")
+val clientProperties = loadProperties(clientLockFile.asFile)
+val clientJar = layout.projectDirectory.file(requireProperty(clientProperties, "path"))
+val clientInstanceZip = layout.projectDirectory.file(requireProperty(clientProperties, "instance-zip"))
 
 dependencies {
     compileOnly(files(upstreamJar))
@@ -88,6 +106,22 @@ dependencies {
     "harnessTestImplementation"(platform(libs.junit.bom))
     "harnessTestImplementation"(libs.junit.jupiter)
     "harnessTestRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+    "testkitCompileOnly"(files(clientJar))
+    "testkitCompileOnly"(libs.fabric.loader) {
+        isTransitive = false
+    }
+    "testkitCompileOnly"(libs.sponge.mixin) {
+        isTransitive = false
+    }
+    "testkitCompileOnly"(libs.slf4j.api)
+}
+
+tasks.named<ProcessResources>("processTestkitResources") {
+    val modVersion = project.version.toString()
+    inputs.property("version", modVersion)
+    filesMatching("fabric.mod.json") {
+        expand("version" to modVersion)
+    }
 }
 
 tasks.named<ProcessResources>("processResources") {
@@ -112,6 +146,12 @@ tasks.named<Jar>("jar") {
 
 tasks.named<JavaCompile>("compileJava") {
     dependsOn("verifyUpstream")
+}
+
+fun sha1(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-1")
+    file.inputStream().use { input -> digestFile(digest, input) }
+    return hex(digest)
 }
 
 fun sha256(file: File): String {
@@ -302,12 +342,65 @@ val verifyGabbroJar = tasks.register("verifyGabbroJar") {
                             read == 4 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() && header[2] == 3.toByte() && header[3] == 4.toByte()
                         }
                     }
+                    if (entry.name.contains("testkit")) {
+                        throw GradleException("Gabbro server JAR must not contain TestKit: ${entry.name}")
+                    }
                     call(checks, "requireModEntry", entry.name, embeddedZip.toString())
                 }
             }
         }
         logger.lifecycle("Verified ${jar.name} contains only Gabbro classes and mod metadata")
     }
+}
+
+val verifyClient = tasks.register("verifyClient") {
+    group = "verification"
+    description = "Checks the local BTA client JAR and the official client instance zip. It does not download them."
+    inputs.file(clientLockFile)
+    doLast {
+        val properties = loadProperties(clientLockFile.asFile)
+        val jar = clientJar.asFile
+        if (!jar.isFile) {
+            throw GradleException(
+                "BTA client JAR not found at ${jar.absolutePath}. Copy the verified v8.0.1 client there. This build does not download it.",
+            )
+        }
+        val expectedSize = requireProperty(properties, "size").toLong()
+        if (jar.length() != expectedSize) {
+            throw GradleException("Client JAR size ${jar.length()} does not match client.lock size $expectedSize")
+        }
+        val sha1Actual = sha1(jar)
+        val expectedSha1 = requireProperty(properties, "sha1").lowercase()
+        if (sha1Actual != expectedSha1) {
+            throw GradleException("Client JAR SHA-1 $sha1Actual does not match $expectedSha1")
+        }
+        requireHash(jar, requireProperty(properties, "sha256"), "BTA client JAR")
+        val zip = clientInstanceZip.asFile
+        if (!zip.isFile) {
+            throw GradleException(
+                "BTA client instance zip not found at ${zip.absolutePath}. Download ${requireProperty(properties, "instance-zip-url")} and leave it there.",
+            )
+        }
+        val expectedZipSize = requireProperty(properties, "instance-zip-size").toLong()
+        if (zip.length() != expectedZipSize) {
+            throw GradleException("Client instance zip size ${zip.length()} does not match client.lock size $expectedZipSize")
+        }
+        requireHash(zip, requireProperty(properties, "instance-zip-sha256"), "BTA client instance zip")
+        logger.lifecycle("Verified BTA client ${requireProperty(properties, "version")} and instance zip")
+    }
+}
+
+tasks.named<JavaCompile>("compileTestkitJava") {
+    dependsOn(verifyClient)
+}
+
+val testkitJar = tasks.register<Jar>("testkitJar") {
+    group = "build"
+    description = "Client-only TestKit mod. It is not packaged in the Gabbro server JAR."
+    archiveBaseName.set("gabbro-testkit")
+    from(testkitSource.output)
+    from(testkitCoreSource.output)
+    dependsOn("compileTestkitJava", "processTestkitResources")
 }
 
 val harnessTestTask = tasks.register<Test>("harnessTest") {
@@ -742,6 +835,53 @@ fun suppliedProperty(name: String): Pair<String, String> {
         throw GradleException("$name must be a string")
     }
     return value to "yes"
+}
+
+tasks.register<JavaExec>("clientBenchmark") {
+    group = "gabbro"
+    description = "Runs one short unattended connected-player diagnostic with the BTA client."
+    dependsOn(verifyBabric, verifyClient, gabbroJar, testkitJar, "compileHarnessJava")
+    classpath = harnessSource.runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.harness.bench.ClientBenchmark")
+    workingDir = rootDir
+    javaLauncher.set(serverLauncher)
+    outputs.upToDateWhen { false }
+    argumentProviders.add(object : CommandLineArgumentProvider {
+        override fun asArguments(): Iterable<String> {
+            val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+            val gabbro = gabbroJar.get().archiveFile.get().asFile
+            val testkit = testkitJar.get().archiveFile.get().asFile
+            val arguments = mutableListOf(
+                "--project-dir", rootDir.absolutePath,
+                "--java", javaExecutable.absolutePath,
+                "--upstream-jar", upstreamJar.asFile.absolutePath,
+                "--babric-zip", babricZip.asFile.absolutePath,
+                "--gabbro-jar", gabbro.absolutePath,
+                "--testkit-jar", testkit.absolutePath,
+                "--client-jar", clientJar.asFile.absolutePath,
+                "--instance-zip", clientInstanceZip.asFile.absolutePath,
+            )
+            for ((property, argument) in listOf(
+                "workload" to "workload",
+                "warmup" to "warmup",
+                "measure" to "measure",
+                "runs" to "runs",
+                "jfr" to "jfr",
+                "serverProperties" to "server-properties",
+                "prism" to "prism",
+                "prismData" to "prism-data",
+                "instance" to "instance",
+                "clientJava" to "client-java",
+            )) {
+                val supplied = suppliedProperty("gabbro.bench.$property")
+                arguments += "--$argument-raw"
+                arguments += supplied.first
+                arguments += "--$argument-supplied"
+                arguments += supplied.second
+            }
+            return arguments
+        }
+    })
 }
 
 tasks.register<JavaExec>("benchmark") {
