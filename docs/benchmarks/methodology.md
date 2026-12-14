@@ -237,6 +237,14 @@ A disposable tooling check, with no connected player, is `.\gradlew.bat profileS
 
 The 12 Dec 2026 session that used the console commands above is `docs/benchmarks/m2.1-findings.md`. That write-up is one manual JVM. It is not a formal repetition of the idle baseline.
 
+## Client TestKit workloads
+
+`clientBenchmark` is a separate workload category. It connects a disposable BTA 8.0.1 client that carries the Gabbro TestKit mod. Those runs are not part of the idle baseline and are not combined with the manual connected-player sessions in the M2.1 or M2.2 findings. A TestKit client is not an unmodified-client compatibility check.
+
+The client prepares, then the server arms its existing window. For both MVP workloads the client action starts when warmup is armed and continues until the window closes. Login and the initial chunk download stay outside that window. The same warmup and measurement durations are used for every configuration in a comparison. Details, the spawn route, and the one-time Prism setup are in `docs/testkit.md`.
+
+TestKit does not add `-XX:StartFlightRecording`. A profiled run has one recording, started by the existing `profile` command, and `completed` requires `GABBRO_PROFILE_COMPLETED` plus the profile evidence files. The GC summary keeps whole-process pauses separate from the measurement window. An unprofiled window cut is labeled approximate. `completed` also requires a normal server shutdown and a client process that exited without being killed. The time `START` is written is recorded separately from the client's first running tick.
+
 ## Loaded-chunk lookup comparison
 
 The optimization id is `loaded-chunk-lookup`. It is off when `gabbro.optimization.loaded-chunk-lookup` is absent. The only explicit values are `true` and `false`. The mixin plugin reads the property once, before it transforms `ChunkProviderServer` and `World`. Logs, profile `workload.properties`, and per-run results use that stored choice. A running server cannot switch it. The harness rejects a Gabbro session when the requested flag, the `enabled=` line, and `applied=true` do not agree, and when a profile workload file records a different value.
