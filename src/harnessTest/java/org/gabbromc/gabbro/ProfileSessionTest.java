@@ -11,12 +11,27 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ProfileSessionTest {
     @TempDir
     Path root;
+
+    @BeforeEach
+    void selectLookup() {
+        LoadedChunkLookupFlag.resetForTests();
+        System.clearProperty(LoadedChunkLookupFlag.PROPERTY);
+        LoadedChunkLookupFlag.select();
+    }
+
+    @AfterEach
+    void resetLookup() {
+        LoadedChunkLookupFlag.resetForTests();
+        System.clearProperty(LoadedChunkLookupFlag.PROPERTY);
+    }
 
     @Test
     void oneCommandRecordsTheWindowAndLeavesTheServerReady() throws IOException {
@@ -75,6 +90,9 @@ class ProfileSessionTest {
         assertEquals("2", workload.get("startDiscrepancyMs"));
         assertEquals("3", workload.get("stopDiscrepancyMs"));
         assertEquals("4000", workload.get("windowWallMs"));
+        System.setProperty(LoadedChunkLookupFlag.PROPERTY, "true");
+        assertEquals("false", workload.get("loadedChunkLookup"));
+        assertFalse(LoadedChunkLookupFlag.enabled());
         assertTrue(Files.size(evidence.resolve("recording.jfr")) > 0L);
         Map<String, String> metrics = properties(evidence.resolve("metrics.properties"));
         assertEquals("completed", metrics.get("status"));
@@ -90,6 +108,38 @@ class ProfileSessionTest {
         assertTrue(session.submit(windows, "gabbro-bench profile connected-idle 0 1").startsWith("GABBRO_PROFILE_ACCEPTED"));
         session.pulse();
         assertTrue(directory(lines).getFileName().toString().equals("2"));
+    }
+
+    @Test
+    void enabledFlagStaysInTheWorkloadAfterThePropertyChanges() throws IOException {
+        LoadedChunkLookupFlag.resetForTests();
+        System.setProperty(LoadedChunkLookupFlag.PROPERTY, "true");
+        LoadedChunkLookupFlag.select();
+        System.setProperty(LoadedChunkLookupFlag.PROPERTY, "false");
+        List<String> lines = new ArrayList<>();
+        MutableClock clock = new MutableClock();
+        Path gcLog = root.resolve("gc-enabled.log");
+        Files.writeString(gcLog, """
+                [1.000s][gc] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 1M->1M(2M) 3.000ms
+                [13.000s][gc] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 1M->1M(2M) 4.000ms
+                [20.000s][gc] GC(2) Pause Young (Normal) (G1 Evacuation Pause) 1M->1M(2M) 5.000ms
+                """);
+        ProfileSession session = ProfileSession.open(root, gcLog, workload -> new ScriptedRecorder(), clock, lines::add);
+        BenchWindows windows = BenchWindows.interactive();
+        assertTrue(session.submit(windows, "profile connected-idle 2 4").contains("workload=connected-idle"));
+        session.pulse();
+        tick(session, windows, clock, 10_000_000_000L, 10_000L, false);
+        session.pulse();
+        tick(session, windows, clock, 12_000_000_000L, 12_000L, true);
+        clock.nanos += 2_000_000L;
+        session.pulse();
+        tick(session, windows, clock, 14_000_000_000L, 14_000L, true);
+        tick(session, windows, clock, 16_000_000_000L, 16_000L, false);
+        clock.nanos += 3_000_000L;
+        session.pulse();
+        Map<String, String> workload = properties(directory(lines).resolve("workload.properties"));
+        assertEquals("true", workload.get("loadedChunkLookup"));
+        assertTrue(LoadedChunkLookupFlag.enabled());
     }
 
     @Test

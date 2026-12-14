@@ -1,7 +1,13 @@
 package org.gabbromc.gabbro.harness;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Pure checks for smoke logs, the mod jar, and the Babric zip layout.
@@ -42,7 +48,8 @@ public final class RunChecks {
             String host,
             String port,
             String modVersion,
-            String gameVersion) {
+            String gameVersion,
+            String requestedLoadedChunkLookup) {
         requireRun(exitCode, log, host, port);
         String initialized = "GABBRO_INITIALIZED version=" + modVersion + " bta=" + gameVersion;
         int initializedAt = log.indexOf(initialized);
@@ -54,6 +61,7 @@ public final class RunChecks {
         if (initializedAt < 0 || initializedAt > doneAt) {
             throw new IllegalStateException("Missing " + initialized + " before the server became ready");
         }
+        requireLoadedChunkLookup(log, initializedAt, doneAt, requestedLoadedChunkLookup);
         if (!log.contains("- gabbro " + modVersion)) {
             throw new IllegalStateException("Fabric did not load gabbro " + modVersion);
         }
@@ -66,6 +74,11 @@ public final class RunChecks {
         if (beginAt < 0 || completeAt < 0 || !(beginAt < stoppingAt && stoppingAt < savingAt && savingAt < completeAt)) {
             throw new IllegalStateException(
                     "Shutdown begin, save, and normal stopServer return were not in order");
+        }
+        int readyGenerated = requireGenerationCount(log, "ready", initializedAt, doneAt);
+        int shutdownGenerated = requireGenerationCount(log, "shutdown", savingAt, completeAt);
+        if (shutdownGenerated < readyGenerated) {
+            throw new IllegalStateException("Chunk generation count went backwards");
         }
         Matcher stats = TICK_STATS.matcher(log);
         if (!stats.find()) {
@@ -94,6 +107,90 @@ public final class RunChecks {
             if (rate <= 0.0 || rate > 100_000.0) {
                 throw new IllegalStateException("Effective TPS is not usable");
             }
+        }
+    }
+
+    public static void requireLoadedChunkLookup(String log, int initializedAt, int doneAt, String requested) {
+        if (!"true".equals(requested) && !"false".equals(requested)) {
+            throw new IllegalStateException("Requested loaded-chunk lookup flag is missing");
+        }
+        String effective = effectiveLoadedChunkLookup(log, initializedAt, doneAt);
+        if (!effective.equals(requested)) {
+            throw new IllegalStateException(
+                    "Loaded-chunk lookup effective flag " + effective + " does not match requested " + requested);
+        }
+        boolean enabled = effective.equals("true");
+        int applied = log.indexOf("GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true");
+        boolean appliedBeforeReady = applied >= initializedAt && applied <= doneAt;
+        if (enabled && !appliedBeforeReady) {
+            throw new IllegalStateException("Loaded-chunk lookup was enabled but the transformed provider did not load");
+        }
+        if (!enabled && applied >= 0) {
+            throw new IllegalStateException("Loaded-chunk lookup was disabled but its transformation was applied");
+        }
+    }
+
+    public static String effectiveLoadedChunkLookup(String log) {
+        int initializedAt = log.indexOf("GABBRO_INITIALIZED");
+        int doneAt = log.indexOf("Done (");
+        return effectiveLoadedChunkLookup(log, initializedAt, doneAt);
+    }
+
+    private static String effectiveLoadedChunkLookup(String log, int initializedAt, int doneAt) {
+        String marker = "GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=";
+        int at = log.indexOf(marker);
+        if (at < initializedAt || at < 0 || doneAt < 0 || at > doneAt) {
+            throw new IllegalStateException("Missing loaded-chunk lookup flag state before the server became ready");
+        }
+        if (log.startsWith("true", at + marker.length())) {
+            return "true";
+        }
+        if (log.startsWith("false", at + marker.length())) {
+            return "false";
+        }
+        throw new IllegalStateException("Loaded-chunk lookup flag state is not true or false");
+    }
+
+    public static void requireWorkloadFlags(Path root, String requested) {
+        if (root == null || !Files.isDirectory(root)) {
+            return;
+        }
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path file : files.filter(path -> path.getFileName().toString().equals("workload.properties")).toList()) {
+                Properties properties = new Properties();
+                try (InputStream input = Files.newInputStream(file)) {
+                    properties.load(input);
+                }
+                String value = properties.getProperty("loadedChunkLookup");
+                if (!requested.equals(value)) {
+                    throw new IllegalStateException(
+                            "workload.properties loadedChunkLookup=" + value
+                                    + " does not match requested " + requested + " at " + file);
+                }
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not read profile workload flags", exception);
+        }
+    }
+
+    private static int requireGenerationCount(String log, String phase, int from, int to) {
+        String marker = "GABBRO_CHUNK_GENERATION phase=" + phase + " count=";
+        int at = from < 0 ? -1 : log.indexOf(marker, from);
+        if (at < 0 || (to >= 0 && at > to)) {
+            throw new IllegalStateException("Missing chunk generation count for " + phase);
+        }
+        int start = at + marker.length();
+        int end = start;
+        while (end < log.length() && Character.isDigit(log.charAt(end))) {
+            end++;
+        }
+        if (end == start) {
+            throw new IllegalStateException("Chunk generation count for " + phase + " is missing");
+        }
+        try {
+            return Integer.parseInt(log.substring(start, end));
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("Chunk generation count for " + phase + " is not a number");
         }
     }
 

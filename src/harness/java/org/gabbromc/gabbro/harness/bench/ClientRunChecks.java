@@ -45,7 +45,8 @@ final class ClientRunChecks {
                     "127.0.0.1",
                     ClientBenchmark.PORT,
                     MOD_VERSION,
-                    GAME_VERSION);
+                    GAME_VERSION,
+                    loadedChunkRequest(input.requestedLoadedChunkLookup));
             BenchEvents.requireOrder(input.serverLog, 1, true);
         } catch (RuntimeException exception) {
             String message = exception.getMessage() == null ? "" : exception.getMessage();
@@ -57,6 +58,12 @@ final class ClientRunChecks {
             }
             if (message.contains("Shutdown") || message.contains("ready, Stopping")) {
                 return "server-shutdown";
+            }
+            if (message.contains("loaded-chunk") || message.contains("Loaded-chunk")) {
+                return "optimization";
+            }
+            if (message.contains("generation") || message.contains("Chunk generation")) {
+                return "generation";
             }
             return "server-lifecycle";
         }
@@ -86,6 +93,20 @@ final class ClientRunChecks {
 
     static boolean serverSawDisconnect(String log) {
         return log != null && log.contains("lost connection: disconnect.quitting");
+    }
+
+    /**
+     * Absent matches the server default, which is disabled. The strict checker only accepts
+     * {@code true} or {@code false}, and the log must show that same value.
+     */
+    static String loadedChunkRequest(String requested) {
+        if ("true".equals(requested)) {
+            return "true";
+        }
+        if ("false".equals(requested) || "absent".equals(requested) || requested == null || requested.isBlank()) {
+            return "false";
+        }
+        throw new IllegalArgumentException("loaded-chunk lookup request is not true, false, or absent");
     }
 
     private static String token(String failure) {
@@ -124,5 +145,6 @@ final class ClientRunChecks {
         boolean serverLogPresent;
         boolean clientLogPresent;
         String configProblem = "";
+        String requestedLoadedChunkLookup = "false";
     }
 }

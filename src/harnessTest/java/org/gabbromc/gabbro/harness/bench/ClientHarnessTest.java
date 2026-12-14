@@ -89,6 +89,12 @@ class ClientHarnessTest {
         assertEquals("client-exit", ClientRunChecks.reason(input));
         assertFalse(ClientRunChecks.serverSawDisconnect("GabbroTestKit lost connection: Internal exception"));
         assertTrue(ClientRunChecks.serverSawDisconnect("GabbroTestKit lost connection: disconnect.quitting"));
+        assertEquals("false", ClientRunChecks.loadedChunkRequest("absent"));
+        assertEquals("false", ClientRunChecks.loadedChunkRequest("false"));
+        assertEquals("true", ClientRunChecks.loadedChunkRequest("true"));
+        input = healthy();
+        input.requestedLoadedChunkLookup = "true";
+        assertEquals("optimization", ClientRunChecks.reason(input));
         input = healthy();
         input.serverForced = true;
         input.serverGraceful = false;
@@ -319,6 +325,8 @@ class ClientHarnessTest {
                 \t- gabbro 0.0.1-SNAPSHOT
                 Compatibility level set to JAVA_17
                 GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false
+                GABBRO_CHUNK_GENERATION phase=ready count=0
                 Preparing level "baseline"
                 Starting Minecraft server on 127.0.0.1:35583
                 Done (10ns)!
@@ -327,6 +335,7 @@ class ClientHarnessTest {
                 [00:00:07] [Gabbro/INFO]: GABBRO_SHUTDOWN_BEGIN
                 Stopping server
                 Saving chunks
+                GABBRO_CHUNK_GENERATION phase=shutdown count=0
                 GABBRO_SHUTDOWN_COMPLETE
                 GABBRO_TICK_STATS count=101 meanMspt=4.591 p50=4.516 p95=5.487 p99=7.274 max=7.597 over50ms=0 tps=20.004 window=101
                 """;

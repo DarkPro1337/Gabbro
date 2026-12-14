@@ -295,6 +295,8 @@ public final class ClientBenchmark {
         check.startupRecording = startupRecording;
         check.generated = (generation.present && generation.generatedAfterReady > 0) || regions.created > 0;
         check.optimizationProblem = optimization.problem;
+        check.requestedLoadedChunkLookup = org.gabbromc.gabbro.testkit.OptimizationEvidence.requested(
+                options.serverProperties);
         check.serverLogPresent = Files.isRegularFile(serverLog) && !serverText.isBlank();
         check.clientLogPresent = Files.isRegularFile(savedClientLog) || Files.isRegularFile(workDir.resolve("client-prism.log"));
         check.configProblem = configProblem(readQuiet(options.instanceDir.resolve("minecraft").resolve("options.txt")));

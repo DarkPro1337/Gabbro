@@ -245,6 +245,52 @@ The client prepares, then the server arms its existing window. For both MVP work
 
 TestKit does not add `-XX:StartFlightRecording`. A profiled run has one recording, started by the existing `profile` command, and `completed` requires `GABBRO_PROFILE_COMPLETED` plus the profile evidence files. The GC summary keeps whole-process pauses separate from the measurement window. An unprofiled window cut is labeled approximate. `completed` also requires a normal server shutdown and a client process that exited without being killed. The time `START` is written is recorded separately from the client's first running tick.
 
+## Loaded-chunk lookup comparison
+
+The optimization id is `loaded-chunk-lookup`. It is off when `gabbro.optimization.loaded-chunk-lookup` is absent. The only explicit values are `true` and `false`. The mixin plugin reads the property once, before it transforms `ChunkProviderServer` and `World`. Logs, profile `workload.properties`, and per-run results use that stored choice. A running server cannot switch it. The harness rejects a Gabbro session when the requested flag, the `enabled=` line, and `applied=true` do not agree, and when a profile workload file records a different value.
+
+Flag-off Gabbro uses the same JVM argument string as earlier benchmark sessions. Flag-on Gabbro adds `-Dgabbro.optimization.loaded-chunk-lookup=true` and nothing else. Do not set `gabbro.diagnostic.loaded-chunk-consistency` on these sessions. That property walks the chunk map after mutations and runs an extra chunk probe. `benchmark` and `profileSession` refuse to start when it is set.
+
+Use two separate `profileSession` processes. Each one copies the warm fixture into a new session directory. Do not put both flags in one JVM, and do not reuse one world copy for both flags.
+
+Flag off:
+
+```bat
+.\gradlew.bat profileSession --console=plain
+```
+
+Flag on:
+
+```bat
+.\gradlew.bat profileSession --console=plain "-Pgabbro.optimization.loaded-chunk-lookup=true"
+```
+
+Quote the `-P` argument in PowerShell. Both use Temurin 21, `-Xms1G -Xmx1G -XX:+UseG1GC -XX:+AlwaysPreTouch`, the diagnostic flags, seed `gabbro-m2`, view distance 10, and an independent disposable copy of fixture `20261212T145620273Z-3e99910e-prep`. Connect an unmodified BTA 8.0.1 client to `127.0.0.1:35583`. Stay in the overworld. Do not enter a portal.
+
+The fixture's overworld spawn block is x=-9, y=127, z=48. View distance 10 loads a square of 10 chunks in each direction around the player's chunk. Decoration can request one chunk past that square. The overworld region headers contain every chunk from x=-13 through 11 and z=-10 through 14, with no holes in that rectangle. A player whose block position stays inside x=-32 through 15 and z=16 through 63 keeps that view square and the decoration chunk inside the rectangle. Those chunks are generated on disk. They are not already loaded into memory until the server asks for them. This is not a resident-only workload. The four walk targets below stay at least seven blocks inside the fence.
+
+The server logs `GABBRO_CHUNK_GENERATION phase=ready count=` when world init finishes, and `phase=shutdown count=` at shutdown. `count` is how many times `ChunkGenerator.generate` ran in that JVM. Loading a chunk from a region file does not increment it. Record both lines. Generation after world init is the shutdown count minus the ready count. That difference includes the player session. A zero difference means this JVM did not generate a chunk after world init.
+
+In each session, after the client is in the world:
+
+1. Stand on the spawn block and run `profile connected-idle 10 120`. Do not move. Wait for `GABBRO_PROFILE_COMPLETED`.
+2. Run `profile spawn-neighborhood 10 120`. During the 120-second measurement, walk this loop and repeat it until the window ends. On the coordinate display, +x is east and +z is south.
+   - Decrease x by 16.
+   - Increase z by 8.
+   - Increase x by 16.
+   - Decrease z by 8.
+   Stay inside x=-32 through 15 and z=16 through 63. One glance at those fences is enough. Do not calculate chunk coordinates.
+
+`profile` starts a JDK `profile` recording for the measurement window. Compare those files only with other `profile` windows. For an unprofiled pair, do not run `profile`. In a flag-off session and a flag-on session, stand on the spawn block through `gabbro-bench window 10 120`, then walk the same loop through a second `gabbro-bench window 10 120`. Write down which window was standing and which was walking. Do not compare a `gabbro-bench` window with a `profile` window.
+
+Report, for each window, mean MSPT, p50, p95, p99, maximum, ticks over 50 ms, effective TPS, and GC pauses. For the recordings, also report server-thread execution samples per second of recording and that count's share of the server-thread samples, plus `ChunkPos` allocation sample weights and counts after setting aside the opening sample described in `docs/benchmarks/m2.1-findings.md`. Note work outside `doTick` when it shows up. Record the two generation counts. The M2.0 idle spread is not a pass/fail gate. One pair is not a speedup claim.
+
+When the pair is repeated, alternate the order: flag off then flag on, then flag on then flag off. Each `profileSession` is its own JVM and its own world copy.
+
+The first profiled pair, flag off then flag on, is `docs/benchmarks/m2.2-findings.md`. That write-up is one manual pair. It is not a speedup claim.
+
+A disposable tooling check with no player is still `.\gradlew.bat profileSession --console=plain "-Pgabbro.bench.profileProbe=true"`. Add `"-Pgabbro.optimization.loaded-chunk-lookup=true"` on a second probe when the transformed startup path is the thing being checked. That probe is not a connected-player result.
+
 ## What this workload cannot answer
 
 An empty server does not fill `NetworkManager`'s packet lists, does not call `PlayerServer.tickSendChunks()` for a connected player, and does not stream chunks. A quiet spawn also may not fill the lighting queue. Those paths can be described from bytecode and still have no measured cost here.

@@ -521,6 +521,7 @@ public final class ProfileSession {
             workloadFile.put("recordingWallMs", Long.toString(recordingMs()));
             workloadFile.put("startDiscrepancyMs", Long.toString(startGapMs()));
             workloadFile.put("stopDiscrepancyMs", Long.toString(stopGapMs()));
+            workloadFile.put("loadedChunkLookup", Boolean.toString(LoadedChunkLookupFlag.enabled()));
             if (failure != null && !"completed".equals(status)) {
                 workloadFile.put("reason", failure);
             }

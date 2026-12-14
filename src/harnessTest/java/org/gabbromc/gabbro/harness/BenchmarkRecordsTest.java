@@ -66,6 +66,7 @@ class BenchmarkRecordsTest {
                 warmupSeconds=0
                 measureSeconds=1
                 jfr=false
+                loadedChunkLookup=false
                 doneNs=3000
                 gcPauses=0
                 gcPauseMs=0.000

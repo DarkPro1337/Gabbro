@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.gabbromc.gabbro.LoadedChunkLookupFlag;
 import org.gabbromc.gabbro.harness.BenchmarkConfig;
 import org.gabbromc.gabbro.harness.GcLogSummary;
 import org.gabbromc.gabbro.harness.PreparedWorld;
@@ -62,7 +63,9 @@ public final class BenchmarkDriver {
             "--manual-supplied");
     private static final Set<String> OPTIONAL = Set.of(
             "--profile-probe-raw",
-            "--profile-probe-supplied");
+            "--profile-probe-supplied",
+            "--loaded-chunk-lookup-raw",
+            "--loaded-chunk-lookup-supplied");
 
     private BenchmarkDriver() {
     }
@@ -191,6 +194,7 @@ public final class BenchmarkDriver {
         final String manualRaw;
         final String manualSupplied;
         final boolean profileProbe;
+        final boolean loadedChunkLookup;
 
         private Options(Map<String, String> arguments) {
             projectDir = Path.of(required(arguments, "--project-dir")).toAbsolutePath().normalize();
@@ -217,6 +221,9 @@ public final class BenchmarkDriver {
             manualRaw = arguments.get("--manual-raw");
             manualSupplied = presence(arguments, "--manual-supplied");
             profileProbe = "true".equals(arguments.get("--profile-probe-raw"));
+            loadedChunkLookup = LoadedChunkLookupFlag.selected(
+                    arguments.get("--loaded-chunk-lookup-raw"),
+                    arguments.get("--loaded-chunk-lookup-supplied"));
         }
 
         static Options from(Map<String, String> arguments) {
@@ -253,8 +260,9 @@ public final class BenchmarkDriver {
         final List<String> scenarios;
         final List<long[]> windowList;
         final boolean manual;
+        final boolean loadedChunkLookup;
 
-        private Settings(Map<String, String> values) {
+        private Settings(Map<String, String> values, boolean loadedChunkLookup) {
             manual = Boolean.parseBoolean(values.get("manual"));
             warmupSeconds = manual ? 0L : Long.parseLong(values.get("warmupSeconds"));
             measureSeconds = manual ? 0L : Long.parseLong(values.get("measureSeconds"));
@@ -272,6 +280,7 @@ public final class BenchmarkDriver {
                 default -> throw new IllegalArgumentException("gabbro.bench.scenario must be warm, cold, or both");
             };
             windowList = "interactive".equals(mode) ? BenchmarkConfig.parseWindows(windows) : List.of();
+            this.loadedChunkLookup = loadedChunkLookup;
         }
 
         static Settings parse(Options options) {
@@ -299,7 +308,7 @@ public final class BenchmarkDriver {
                     values.put(line.substring(0, split), line.substring(split + 1));
                 }
             }
-            return new Settings(values);
+            return new Settings(values, options.loadedChunkLookup);
         }
 
         boolean interactive() {
@@ -458,7 +467,17 @@ public final class BenchmarkDriver {
             } catch (RuntimeException failure) {
                 throw explained(workDir.resolve("logs/latest.log"), failure);
             }
-            record(workDir, observation, scenario, config, run, serverPort, setupMs, runtimeSetupMs, worldCopyMs);
+            record(
+                    workDir,
+                    observation,
+                    scenario,
+                    config,
+                    run,
+                    serverPort,
+                    setupMs,
+                    runtimeSetupMs,
+                    worldCopyMs,
+                    profileDirectory);
         }
 
         private void record(
@@ -470,7 +489,8 @@ public final class BenchmarkDriver {
                 String serverPort,
                 long setupMs,
                 long runtimeSetupMs,
-                long worldCopyMs) {
+                long worldCopyMs,
+                Path profileDirectory) {
             long processingStart = System.nanoTime();
             Path logFile = observation.logFile;
             String logText = observation.logText;
@@ -482,7 +502,10 @@ public final class BenchmarkDriver {
                             HOST,
                             serverPort,
                             options.modVersion,
-                            options.gameVersion);
+                            options.gameVersion,
+                            Boolean.toString(settings.loadedChunkLookup));
+                    RunChecks.requireWorkloadFlags(
+                            profileDirectory, Boolean.toString(settings.loadedChunkLookup));
                     int expected = settings.manual()
                             ? BenchEvents.count(logText, BenchEvents.BENCH)
                             : settings.interactive() ? settings.windowList.size() : 1;
@@ -531,6 +554,9 @@ public final class BenchmarkDriver {
                 result.warmupSeconds = Long.toString(warmupSeconds);
                 result.measureSeconds = Long.toString(measureSeconds);
                 result.jfr = Boolean.toString(settings.jfr);
+                result.loadedChunkLookup = "gabbro".equals(config)
+                        ? RunChecks.effectiveLoadedChunkLookup(logText)
+                        : "false";
                 result.doneNs = doneNs;
                 fillGc(result, availability, gcText, warmupSeconds, measureSeconds, span);
                 if ("gabbro".equals(config)) {
@@ -625,6 +651,9 @@ public final class BenchmarkDriver {
                     settings.warmupSeconds,
                     settings.measureSeconds,
                     settings.jfr);
+            if ("gabbro".equals(config) && settings.loadedChunkLookup) {
+                command.add("-D" + LoadedChunkLookupFlag.PROPERTY + "=true");
+            }
             if (profileDirectory != null) {
                 command.add("-D" + org.gabbromc.gabbro.ProfileSession.DIRECTORY_PROPERTY + "="
                         + profileDirectory.toAbsolutePath());
@@ -783,6 +812,10 @@ public final class BenchmarkDriver {
         }
 
         private void publish(String status) {
+            String jvmArguments = JvmFlags.manifestArguments(settings.jfr);
+            if (settings.loadedChunkLookup) {
+                jvmArguments = jvmArguments + " -D" + LoadedChunkLookupFlag.PROPERTY + "=true";
+            }
             String draft = "status=" + status + "\n"
                     + "startedUtc=" + startedUtc + "\n"
                     + "gitRevision=" + gitRevision + "\n"
@@ -790,7 +823,7 @@ public final class BenchmarkDriver {
                     + "upstreamSha256=" + upstreamSha + "\n"
                     + "babricSha256=" + babricSha + "\n"
                     + "jvmVersion=" + BenchmarkFiles.sanitize(jvmVersion) + "\n"
-                    + "jvmArguments=" + BenchmarkFiles.sanitize(JvmFlags.manifestArguments(settings.jfr)) + "\n"
+                    + "jvmArguments=" + BenchmarkFiles.sanitize(jvmArguments) + "\n"
                     + "warmupSeconds=" + scheduleText(settings, true) + "\n"
                     + "measureSeconds=" + scheduleText(settings, false) + "\n"
                     + "runs=" + settings.runs + "\n"
@@ -799,6 +832,7 @@ public final class BenchmarkDriver {
                     + "configs=" + settings.configs + "\n"
                     + "mode=" + settings.mode + "\n"
                     + "windows=" + settings.windows + "\n"
+                    + "loadedChunkLookup=" + settings.loadedChunkLookup + "\n"
                     + "fixtureSetupMs=" + fixtureSetupMs + "\n"
                     + "seed=" + SEED + "\n"
                     + "viewDistance=" + VIEW_DISTANCE + "\n"

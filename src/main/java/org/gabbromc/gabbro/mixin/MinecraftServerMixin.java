@@ -8,6 +8,7 @@ import org.gabbromc.gabbro.BenchCommands;
 import org.gabbromc.gabbro.GabbroBenchmark;
 import org.gabbromc.gabbro.GabbroServer;
 import org.gabbromc.gabbro.TickStats;
+import org.gabbromc.gabbro.chunk.LoadedChunkConsistency;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -78,12 +79,24 @@ abstract class MinecraftServerMixin {
 
     @Inject(method = "stopServer()V", at = @At("HEAD"), require = 1, expect = 1, allow = 1, remap = false)
     private void gabbro$shutdownBegin(CallbackInfo callback) {
+        LoadedChunkConsistency.beforeShutdown((MinecraftServer) (Object) this);
         GabbroServer.onShutdownBegin();
     }
 
     @Inject(method = "stopServer()V", at = @At("RETURN"), require = 1, expect = 1, allow = 1, remap = false)
     private void gabbro$shutdownComplete(CallbackInfo callback) {
         GabbroServer.onShutdownComplete();
+    }
+
+    @Inject(
+            method = "initWorld(Lnet/minecraft/core/world/save/ISaveFormat;Ljava/lang/String;J)V",
+            at = @At("RETURN"),
+            require = 1,
+            expect = 1,
+            allow = 1,
+            remap = false)
+    private void gabbro$afterWorldInit(CallbackInfo callback) {
+        LoadedChunkConsistency.afterWorlds((MinecraftServer) (Object) this);
     }
 
     private static final class CommandTexts extends AbstractList<String> {

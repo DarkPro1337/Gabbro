@@ -31,6 +31,10 @@ public final class GabbroServer implements DedicatedServerModInitializer {
                             + ". This is a version-string check, not a JAR hash.");
         }
         LOGGER.info("GABBRO_INITIALIZED version={} bta={}", version, Global.VERSION);
+        LOGGER.info(
+                "GABBRO_OPTIMIZATION id={} enabled={}",
+                LoadedChunkLookupFlag.ID,
+                LoadedChunkLookupFlag.enabled());
     }
 
     public static boolean onServerThread() {
@@ -64,6 +68,7 @@ public final class GabbroServer implements DedicatedServerModInitializer {
             return;
         }
         shutdownCompleted = true;
+        ChunkGenerationCounter.log("shutdown");
         LOGGER.info("GABBRO_SHUTDOWN_COMPLETE");
         if (!onServerThread()) {
             return;

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class RunChecksTest {
     @Test
@@ -62,15 +63,53 @@ class RunChecksTest {
 
     @Test
     void gabbroRequiresInitializationBeforeReadyAndNormalReturnAfterSave() {
-        RunChecks.requireGabbroRun("0", gabbroLog(), "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1");
+        RunChecks.requireGabbroRun("0", gabbroLog(), "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false");
 
         String reversed = gabbroLog().replace("GABBRO_SHUTDOWN_COMPLETE\n", "");
         assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
-                "0", reversed, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1"));
+                "0", reversed, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false"));
 
         String mismatch = gabbroLog() + "GABBRO_THREAD_MISMATCH expected=main actual=Server thread\n";
         assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
-                "0", mismatch, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1"));
+                "0", mismatch, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false"));
+    }
+
+    @Test
+    void loadedChunkLookupMustMatchWhetherTheProviderWasTransformed() {
+        String enabled = gabbroLog()
+                .replace("enabled=false", "enabled=true")
+                .replace("Preparing level \"baseline\"",
+                        "GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true\nPreparing level \"baseline\"");
+        RunChecks.requireGabbroRun("0", enabled, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "true");
+
+        String enabledWithoutApply = gabbroLog().replace("enabled=false", "enabled=true");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", enabledWithoutApply, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "true"));
+
+        String disabledButApplied = gabbroLog().replace(
+                "Preparing level \"baseline\"",
+                "GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true\nPreparing level \"baseline\"");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", disabledButApplied, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false"));
+
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", gabbroLog(), "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "true"));
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", enabled, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false"));
+        String missingFlag = gabbroLog().replace("GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false\n", "");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0", missingFlag, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false"));
+    }
+
+    @Test
+    void profileWorkloadFlagMustMatchTheRequestedFlag(@TempDir Path root) throws Exception {
+        Path workload = root.resolve("1/workload.properties");
+        Files.createDirectories(workload.getParent());
+        Files.writeString(workload, "loadedChunkLookup=false\n");
+        RunChecks.requireWorkloadFlags(root, "false");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireWorkloadFlags(root, "true"));
+        Files.writeString(workload, "status=completed\n");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireWorkloadFlags(root, "false"));
     }
 
     @Test
@@ -126,12 +165,13 @@ class RunChecksTest {
         assertTrue(mixins.contains("\"required\": true"));
         assertTrue(mixins.contains("\"defaultRequire\": 1"));
         assertTrue(server.contains("SUPPORTED_BTA_VERSION = \"8.0.1\""));
-        assertEquals(5, count(mixin, "require = 1"));
-        assertEquals(5, count(mixin, "expect = 1"));
-        assertEquals(5, count(mixin, "allow = 1"));
+        assertEquals(6, count(mixin, "require = 1"));
+        assertEquals(6, count(mixin, "expect = 1"));
+        assertEquals(6, count(mixin, "allow = 1"));
         assertTrue(mixin.contains("method = \"doTick()V\""));
         assertTrue(mixin.contains("method = \"stopServer()V\""));
         assertTrue(mixin.contains("method = \"commandLineParser()V\""));
+        assertTrue(mixin.contains("initWorld(Lnet/minecraft/core/world/save/ISaveFormat;Ljava/lang/String;J)V"));
     }
 
     private static int count(String text, String token) {
@@ -163,12 +203,15 @@ class RunChecksTest {
                 \t- gabbro 0.0.1-SNAPSHOT
                 Compatibility level set to JAVA_17
                 GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false
+                GABBRO_CHUNK_GENERATION phase=ready count=4
                 Preparing level "baseline"
                 Starting Minecraft server on 127.0.0.1:35572
                 Done (10ns)!
                 GABBRO_SHUTDOWN_BEGIN
                 Stopping server
                 Saving chunks
+                GABBRO_CHUNK_GENERATION phase=shutdown count=4
                 GABBRO_SHUTDOWN_COMPLETE
                 GABBRO_TICK_STATS count=101 meanMspt=65.838 p50=6.784 p95=20.754 p99=362.835 max=5499.467 over50ms=2 tps=20.012 window=101
                 """;
