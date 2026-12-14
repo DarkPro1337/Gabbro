@@ -25,6 +25,14 @@ These instructions apply repository-wide unless a more specific `AGENTS.md` appl
 - Preserve Markdown line breaks when submitting multiline content through GitHub CLI. Prefer `--body-file` using UTF-8 without BOM. Verify the stored body when practical.
 - Keep proposals, verified status, and historical measurements distinct. Update their authoritative documents when facts change. Do not duplicate changing status, checksums, or benchmark tables here.
 
+### README
+
+Keep README.md short and useful to someone visiting the repository for the first time. Cover the project's purpose, current status, build instructions, and links to documentation.
+
+Update it when user-facing functionality, requirements, or project status changes. Detailed implementation notes, test output, benchmark results, checksums, and milestone progress belong in their respective documents or GitHub issues.
+
+Use plain technical English. Avoid promotional language, unnecessary headings, repeated disclaimers, and generic summaries.
+
 ## 3. Upstream analysis
 
 Local, non-distributed inputs:
@@ -48,7 +56,7 @@ Local, non-distributed inputs:
 - Keep local inputs, decompilation tools, patched/extracted runtimes, worlds, raw benchmark data, JFR recordings, credentials, and generated build/IDE state gitignored. Preserve ignore rules for `/upstream/`, `/libs/bta*.jar`, `/decompiled/`, `/patched/`, `/runtime/`, `/run/`, and `/vineflower-*.jar`. Track legitimate Gradle Wrapper files.
 - Use the original game JAR as a non-distributed dependency (`compileOnly` where appropriate). Never shade game classes/assets into Gabbro. Obtain runtime/test inputs separately through permitted channels.
 - Paper, Folia, Lithium, and similar projects are architectural references, not unrestricted code sources. Verify licenses and preserve required notices before adopting third-party code. Escalate unclear cases.
-- Apache-2.0 is proposed, not approved. Final licensing, BTA distribution permissions, name, and namespace are maintainer decisions. `org.gabbromc` is provisional, not proof of ownership. Do not imply affiliation with BTA or Mojang, claim legal clearance, finalize licensing, or publish without approval.
+- Gabbro's original code is under the MIT License, Copyright (c) 2026 Artem Chernykh, adopted 2026-12-13. That license does not relicense third-party material. `gradlew`, `gradlew.bat`, and `gradle/wrapper/gradle-wrapper.jar` remain under the Apache License 2.0; see `THIRD_PARTY_NOTICES.md` and `LICENSES/Apache-2.0.txt`. BTA distribution permissions, the project name, and the namespace remain open. `org.gabbromc` is provisional, not proof of ownership. Do not imply affiliation with BTA or Mojang, claim that BTA has approved or refused publication, claim legal clearance, or publish without approval.
 
 ## 5. Architecture and build conventions
 
