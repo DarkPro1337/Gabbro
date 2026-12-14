@@ -1,6 +1,6 @@
 # ADR 0002: Loaded-chunk lookup
 
-Status: implemented, disabled by default. One connected-player profile pair is in `docs/benchmarks/m2.2-findings.md`. That pair does not establish a speedup or a regression.
+Status: implemented, disabled by default. The 14 Dec 2026 unprofiled TestKit matrix in `docs/benchmarks/m2.2-findings.md` is accepted as a measured MSPT improvement for those workloads. It is not a universal BTA performance claim. The earlier profiled pair does not establish an MSPT change and stays a separate method. The flag stays off by default. The patch was not changed for that matrix. A marked block placed while the flag was on, id 51 and data 0 at (-9, 140, 48), was still present after a restart with the flag on and after a later load with the flag off.
 
 ## Context
 
@@ -60,3 +60,4 @@ Mutable scratch keys, a thread-local `ChunkPos`, and a static cache were rejecte
 - The index is confined to the provider's thread in the same way `chunkMap` is. `ChunkProviderThreaded` is not constructed by `WorldServer`.
 - No protocol, save format, or game rule changes.
 - One profiled flag-off then flag-on pair is recorded in `docs/benchmarks/m2.2-findings.md`. It is not a pass/fail result. The M2.0 idle spread is not a regression gate.
+- The 14 Dec 2026 TestKit matrix in that file is a separate unprofiled dataset. It is accepted for those workloads: median paired differences -0.973 ms idle and -1.044 ms movement, with every pair favoring the enabled lookup. One workstation, one player, three pairs, one fixture, and no generation after readiness bound that result. It does not attribute the gap entirely to the removed `HashMap` walk. Three pairs are not a significance test, and the flag stays off by default.
