@@ -110,6 +110,9 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(files(upstreamJar))
     testImplementation(libs.asm.tree)
+    testImplementation(libs.sponge.mixin) {
+        isTransitive = false
+    }
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     "harnessTestImplementation"(platform(libs.junit.bom))
     "harnessTestImplementation"(libs.junit.jupiter)

@@ -13,9 +13,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Skips the temporary {@code ChunkPos} on a loaded-chunk hit. A miss falls through to the
- * original method, which still loads or generates. Chunk coordinates are not shifted;
- * block coordinates use the same arithmetic shift as {@code ChunkPos(TilePosc)}.
+ * Skips the temporary {@code ChunkPos} on a loaded-chunk hit for the three {@code getChunk}
+ * methods and for {@code isChunkLoaded(int, int)}. A miss falls through to the original
+ * method, which still loads or generates. {@code isBlockLoaded(TilePosc)} is rewritten by
+ * {@link org.gabbromc.gabbro.chunk.IsBlockLoadedRewrite} so that path does not allocate a
+ * callback. Chunk coordinates are not shifted; block coordinates use the same arithmetic
+ * shift as {@code ChunkPos(TilePosc)}.
  */
 @Mixin(value = World.class, remap = false)
 abstract class WorldChunkLookupMixin {
@@ -55,20 +58,6 @@ abstract class WorldChunkLookupMixin {
         if (chunkProvider instanceof LoadedChunkView) {
             callback.setReturnValue(((LoadedChunkView) chunkProvider).gabbro$isLoaded(x, z));
         }
-    }
-
-    @Inject(method = "isBlockLoaded(Lnet/minecraft/core/world/pos/TilePosc;)Z",
-            at = @At("HEAD"), cancellable = true, require = 1, expect = 1, allow = 1, remap = false)
-    private void gabbro$isBlockLoaded(TilePosc tilePos, CallbackInfoReturnable<Boolean> callback) {
-        if (!(chunkProvider instanceof LoadedChunkView)) {
-            return;
-        }
-        if (!tilePos.inBounds((World) (Object) this)) {
-            callback.setReturnValue(false);
-            return;
-        }
-        callback.setReturnValue(((LoadedChunkView) chunkProvider).gabbro$isLoaded(
-                ChunkKeys.blockToChunk(tilePos.x()), ChunkKeys.blockToChunk(tilePos.z())));
     }
 
     private Chunk gabbro$hit(int chunkX, int chunkZ) {

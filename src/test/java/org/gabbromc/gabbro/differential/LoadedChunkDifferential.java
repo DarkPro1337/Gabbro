@@ -83,8 +83,11 @@ public final class LoadedChunkDifferential {
                 LoadedChunkCases.coordinates(), LoadedChunkCases.coordinateSource(), report.resolve("loaded-chunk-coordinates"));
         Verdict bounds = DifferentialRunner.run(
                 LoadedChunkCases.bounds(), LoadedChunkCases.boundsSource(), report.resolve("loaded-chunk-bounds"));
+        Verdict blockLoaded = DifferentialRunner.run(
+                IsBlockLoadedCase.definition(), IsBlockLoadedCase.source(), report.resolve("loaded-chunk-is-block-loaded"));
         print(coordinates);
         print(bounds);
+        print(blockLoaded);
         LoadedChunkDifferential live = new LoadedChunkDifferential(arguments);
         Verdict probe = DifferentialRunner.run(
                 LoadedChunkCases.consistencyProbe(), live::probe, report.resolve("loaded-chunk-consistency"));
@@ -94,6 +97,7 @@ public final class LoadedChunkDifferential {
         print(block);
         return coordinates.status == Verdict.Status.PASSED
                 && bounds.status == Verdict.Status.PASSED
+                && blockLoaded.status == Verdict.Status.PASSED
                 && probe.status == Verdict.Status.PASSED
                 && block.status == Verdict.Status.PASSED
                 ? 0
