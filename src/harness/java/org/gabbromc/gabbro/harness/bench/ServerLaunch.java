@@ -101,6 +101,74 @@ final class ServerLaunch {
         return run(workDir, command, Kind.PROFILE_PROBE, 0, 0, List.of());
     }
 
+    /**
+     * Starts one server, writes console lines after {@code Done (}, waits for every marker, then sends {@code stop}.
+     * Process ownership, the ready timeout, and the stop timeout are the same as the other launches in this class.
+     */
+    static Observation runConsole(Path workDir, List<String> command, List<String> lines, List<String> markers)
+            throws InterruptedException {
+        if (lines == null || markers == null) {
+            throw new IllegalArgumentException("console lines are required");
+        }
+        Path logFile = workDir.resolve("logs/latest.log");
+        Path stdout = workDir.resolve("logs/stdout.log");
+        Path stderr = workDir.resolve("logs/stderr.log");
+        resetLogs(logFile, stdout, stderr);
+        Process process = null;
+        BufferedWriter stdin = null;
+        long startedAt = System.nanoTime();
+        try {
+            process = new ProcessBuilder(command)
+                    .directory(workDir.toFile())
+                    .redirectOutput(stdout.toFile())
+                    .redirectError(stderr.toFile())
+                    .start();
+            active = process;
+            stdin = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
+            long readyAt = awaitReady(process, logFile, startedAt);
+            for (String line : lines) {
+                writeLine(stdin, line);
+            }
+            if (!markers.isEmpty()) {
+                awaitMarker(
+                        process,
+                        logFile,
+                        readyAt,
+                        TimeUnit.SECONDS.toNanos(30),
+                        text -> {
+                            for (String marker : markers) {
+                                if (!text.contains(marker)) {
+                                    return false;
+                                }
+                            }
+                            return true;
+                        },
+                        "Server exited before the console command finished",
+                        "Console command did not finish");
+            }
+            long stopSent = System.nanoTime();
+            writeLine(stdin, "stop");
+            if (!process.waitFor(120, TimeUnit.SECONDS)) {
+                throw failed(logFile, "Server did not exit within 120s after stop");
+            }
+            long shutdownMs = millis(System.nanoTime() - stopSent);
+            String logText = BenchmarkFiles.read(logFile);
+            return new Observation(
+                    process.exitValue(), millis(readyAt - startedAt), shutdownMs, List.of(), logText, logFile);
+        } catch (IOException exception) {
+            throw failed(logFile, "Server process could not be controlled: " + exception.getMessage());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw failed(logFile, "Server run was interrupted");
+        } finally {
+            closeQuietly(stdin);
+            destroy(process);
+            if (active == process) {
+                active = null;
+            }
+        }
+    }
+
     static Observation runManual(Path workDir, List<String> command) throws InterruptedException {
         Path logFile = workDir.resolve("logs/latest.log");
         resetLogs(logFile, workDir.resolve("logs/stdout.log"), workDir.resolve("logs/stderr.log"));

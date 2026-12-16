@@ -763,7 +763,7 @@ fun consistencySetting(): String? {
 fun rejectConsistencyDiagnostic() {
     if (findProperty("gabbro.diagnostic.loaded-chunk-consistency") != null) {
         throw GradleException(
-            "gabbro.diagnostic.loaded-chunk-consistency is a startup diagnostic. Do not set it on benchmark or profileSession.",
+            "gabbro.diagnostic.loaded-chunk-consistency is a startup diagnostic. Do not set it on benchmark, profileSession, clientBenchmark, or clientBenchmarkMatrix.",
         )
     }
 }
@@ -876,6 +876,39 @@ tasks.register("smokeTest") {
     dependsOn("runOriginalServer", "runBabricServer", "runGabbroServer")
 }
 
+tasks.register<JavaExec>("differentialCheck") {
+    group = "verification"
+    description = "Runs loaded-chunk differential cases on disposable worlds. This is not a benchmark."
+    dependsOn(verifyBabric, gabbroJar, "compileTestJava")
+    classpath = sourceSets.named("test").get().runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.differential.LoadedChunkDifferential")
+    workingDir = rootDir
+    javaLauncher.set(serverLauncher)
+    outputs.upToDateWhen { false }
+    argumentProviders.add(object : CommandLineArgumentProvider {
+        override fun asArguments(): Iterable<String> {
+            val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+            val gabbro = gabbroJar.get().archiveFile.get().asFile
+            val fixture = findProperty("gabbro.differential.fixture") as String?
+                ?: "run/benchmarks/fixtures/20261212T145620273Z-3e99910e-prep/baseline"
+            val arguments = mutableListOf(
+                "--project", rootDir.absolutePath,
+                "--java", javaExecutable.absolutePath,
+                "--upstream", upstreamJar.asFile.absolutePath,
+                "--babric", babricZip.asFile.absolutePath,
+                "--gabbro", gabbro.absolutePath,
+                "--fixture", fixture,
+            )
+            val report = findProperty("gabbro.differential.report") as String?
+            if (!report.isNullOrBlank()) {
+                arguments += "--report"
+                arguments += report
+            }
+            return arguments
+        }
+    })
+}
+
 fun profileProbeArguments(): List<String> {
     if (findProperty("gabbro.bench.profileProbe") != "true") {
         return emptyList()
@@ -902,6 +935,7 @@ tasks.register<JavaExec>("clientBenchmark") {
     outputs.upToDateWhen { false }
     argumentProviders.add(object : CommandLineArgumentProvider {
         override fun asArguments(): Iterable<String> {
+            rejectConsistencyDiagnostic()
             val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
             val gabbro = gabbroJar.get().archiveFile.get().asFile
             val testkit = testkitJar.get().archiveFile.get().asFile
