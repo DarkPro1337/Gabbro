@@ -162,7 +162,7 @@ public final class MatrixRunner {
             List<MatrixEvidence.PairResult> pairs = MatrixEvidence.pairs(spec, byCell(observations));
             writeAtomic(directory.resolve("cells.tsv"), MatrixEvidence.cellsTable(observations));
             writeAtomic(directory.resolve("pairs.tsv"), MatrixEvidence.pairsTable(pairs));
-            writeAtomic(directory.resolve("summary.properties"), MatrixEvidence.summary(pairs));
+            writeAtomic(directory.resolve("summary.properties"), MatrixEvidence.summary(pairs, spec.crossArtifact()));
             boolean complete = observations.stream().allMatch(observation -> observation.accepted)
                     && pairs.stream().allMatch(pair -> "comparable".equals(pair.status));
             String status = complete ? "completed" : "incomplete";
@@ -247,9 +247,11 @@ public final class MatrixRunner {
             ExecutionIdentity identity,
             AllocationRef ref) throws Exception {
         MatrixSpecification.Configuration configuration = spec.configurations.get(cell.configurationId);
-        MatrixSpecification.ArtifactReference.resolve(configuration.artifact, options.gabbroJar);
+        MatrixSpecification.Resolved selected = MatrixSpecification.ArtifactReference.resolve(
+                configuration, options.projectDir, options.gabbroJar);
         ClientBenchmark.Options cellOptions = options.forCell(
-                cell.workload, spec.warmupSeconds, spec.measureSeconds, spec.jfr, configuration.serverProperties);
+                cell.workload, spec.warmupSeconds, spec.measureSeconds, spec.jfr, configuration.serverProperties)
+                .withServerArtifact(selected.path, selected.reference, selected.revision, selected.sha256);
         String[] sessionId = new String[1];
         Path[] sessionDir = new Path[1];
         try {
@@ -259,7 +261,7 @@ public final class MatrixRunner {
                 if (!dir.getFileName().toString().equals(id)) {
                     throw new IllegalStateException("allocated session directory does not match session " + id);
                 }
-                writeAssociation(directory, cell, configuration, attempt, id, dir);
+                writeAssociation(directory, cell, configuration, selected, attempt, id, dir);
                 log(directory, "allocated cell " + cell.id + " attempt " + attempt + " session " + id);
             });
             executor.run(cellOptions, ref.allocation);
@@ -358,6 +360,7 @@ public final class MatrixRunner {
             Path directory,
             MatrixSpecification.Cell cell,
             MatrixSpecification.Configuration configuration,
+            MatrixSpecification.Resolved selected,
             int attempt,
             String sessionId,
             Path sessionDir) {
@@ -373,6 +376,9 @@ public final class MatrixRunner {
                 + "configuration=" + cell.configurationId + "\n"
                 + "workload=" + cell.workload + "\n"
                 + "artifact=" + configuration.artifact + "\n"
+                + "artifactSha256=" + selected.sha256 + "\n"
+                + "artifactRevision=" + selected.revision + "\n"
+                + "artifactPath=" + selected.path.toAbsolutePath() + "\n"
                 + "serverProperties=" + (configuration.serverProperties.isEmpty() ? "none" : configuration.serverProperties) + "\n";
         writeAtomic(file, text);
     }
@@ -585,6 +591,7 @@ final class ExecutionIdentity {
             "gitDirty",
             "gitPorcelainSha256",
             "gabbroJarSha256",
+            "artifactPlan",
             "testkitJarSha256",
             "upstreamJarSha256",
             "babricZipSha256",
@@ -635,6 +642,7 @@ final class ExecutionIdentity {
         fields.put("gitDirty", dirty);
         fields.put("gitPorcelainSha256", porcelain == null ? "unavailable" : sha256(porcelain));
         fields.put("gabbroJarSha256", hash(options.gabbroJar));
+        fields.put("artifactPlan", artifactPlan(options, spec));
         fields.put("testkitJarSha256", hash(options.testkitJar));
         fields.put("upstreamJarSha256", hash(options.upstreamJar));
         fields.put("babricZipSha256", hash(options.babricZip));
@@ -648,8 +656,28 @@ final class ExecutionIdentity {
         fields.put("warmupSeconds", Long.toString(spec.warmupSeconds));
         fields.put("measureSeconds", Long.toString(spec.measureSeconds));
         fields.put("jfr", Boolean.toString(spec.jfr));
-        fields.put("comparisonMode", "same-artifact");
+        fields.put("comparisonMode", spec.crossArtifact() ? "cross-artifact" : "same-artifact");
         return new ExecutionIdentity(fields);
+    }
+
+    private static String artifactPlan(ClientBenchmark.Options options, MatrixSpecification spec) {
+        List<String> ids = new ArrayList<>(spec.configurations.keySet());
+        ids.sort(Comparator.naturalOrder());
+        StringBuilder plan = new StringBuilder();
+        for (String id : ids) {
+            MatrixSpecification.Configuration configuration = spec.configurations.get(id);
+            MatrixSpecification.Resolved resolved = MatrixSpecification.ArtifactReference.resolve(
+                    configuration, options.projectDir, options.gabbroJar);
+            plan.append(id)
+                    .append('=')
+                    .append(resolved.reference)
+                    .append(':')
+                    .append(resolved.sha256)
+                    .append(':')
+                    .append(resolved.revision)
+                    .append(';');
+        }
+        return plan.toString();
     }
 
     static ExecutionIdentity parse(String text) {
@@ -719,13 +747,30 @@ final class ExecutionIdentity {
                             + "Point gabbro.server.java and gabbro.bench.clientJava at the runtimes this comparison uses. "
                             + "No server or client was launched.");
         }
-        if (!"same-artifact".equals(value("comparisonMode"))) {
+        String mode = value("comparisonMode");
+        String plan = value("artifactPlan");
+        boolean explicit = plan.contains("=explicit:");
+        if (!plan.matches("([a-z][a-z0-9-]{0,40}=(current|explicit):[0-9a-f]{64}:(none|[0-9a-f]{7,64});)+")) {
             throw new IllegalStateException(
                     "Refusing to "
                             + action
-                            + " the matrix because comparisonMode is not same-artifact. "
-                            + "Cross-artifact comparisons are not implemented.");
+                            + " the matrix because artifactPlan does not name a verified Gabbro JAR for every configuration. "
+                            + "No server or client was launched.");
         }
+        if ("same-artifact".equals(mode) && !explicit) {
+            return;
+        }
+        if ("cross-artifact".equals(mode) && explicit) {
+            return;
+        }
+        throw new IllegalStateException(
+                "Refusing to "
+                        + action
+                        + " the matrix because comparisonMode "
+                        + mode
+                        + " does not match the planned artifacts. "
+                        + "A same-artifact matrix cannot swap JARs, and a cross-artifact matrix must name each explicit JAR. "
+                        + "No server or client was launched.");
     }
 
     void requireSame(String matrixId, ExecutionIdentity stored) {

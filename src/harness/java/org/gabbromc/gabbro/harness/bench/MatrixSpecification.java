@@ -1,6 +1,7 @@
 package org.gabbromc.gabbro.harness.bench;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -149,9 +150,25 @@ final class MatrixSpecification {
     }
 
     private static Configuration configuration(String id, Map<String, String> block) {
-        requireKeys(block, Set.of("serverProperties", "artifact"), "configuration " + id);
         String artifact = block.get("artifact");
-        ArtifactReference.resolve(artifact, null);
+        ArtifactReference.requireKnown(artifact);
+        String artifactPath = null;
+        String artifactSha256 = null;
+        String artifactRevision = null;
+        if (ArtifactReference.EXPLICIT.equals(artifact)) {
+            requireKeys(
+                    block,
+                    Set.of("serverProperties", "artifact", "artifactPath", "artifactSha256", "artifactRevision"),
+                    "configuration " + id);
+            artifactPath = block.get("artifactPath");
+            artifactSha256 = artifactSha(block.get("artifactSha256"), id);
+            artifactRevision = artifactRevision(block.get("artifactRevision"), id);
+            if (artifactPath.indexOf('\n') >= 0 || artifactPath.indexOf('\r') >= 0) {
+                throw new IllegalArgumentException("configuration " + id + " artifact path is malformed");
+            }
+        } else {
+            requireKeys(block, Set.of("serverProperties", "artifact"), "configuration " + id);
+        }
         String properties = "none".equals(block.get("serverProperties")) ? "" : block.get("serverProperties");
         List<String> arguments = ServerProperties.jvmArguments(properties);
         List<String> names = new ArrayList<>();
@@ -163,7 +180,31 @@ final class MatrixSpecification {
             }
             names.add(name);
         }
-        return new Configuration(id, properties, artifact);
+        return new Configuration(id, properties, artifact, artifactPath, artifactSha256, artifactRevision);
+    }
+
+    private static String artifactSha(String raw, String id) {
+        if (raw == null || !raw.matches("[0-9a-fA-F]{64}")) {
+            throw new IllegalArgumentException("configuration " + id + " artifactSha256 must be a SHA-256");
+        }
+        return raw.toLowerCase();
+    }
+
+    private static String artifactRevision(String raw, String id) {
+        if (raw == null || !raw.matches("[0-9a-fA-F]{7,64}")) {
+            throw new IllegalArgumentException(
+                    "configuration " + id + " artifactRevision must be the source revision that built the jar");
+        }
+        return raw.toLowerCase();
+    }
+
+    boolean crossArtifact() {
+        for (Configuration configuration : configurations.values()) {
+            if (ArtifactReference.EXPLICIT.equals(configuration.artifact)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static WorkloadRule workload(String id, Map<String, String> block) {
@@ -331,6 +372,12 @@ final class MatrixSpecification {
                     .append(configuration.serverProperties.isEmpty() ? "none" : configuration.serverProperties)
                     .append('\n');
             text.append("cell.").append(cellId).append(".artifact=").append(configuration.artifact).append('\n');
+            if (configuration.artifactSha256 != null) {
+                text.append("cell.").append(cellId).append(".artifactSha256=")
+                        .append(configuration.artifactSha256).append('\n');
+                text.append("cell.").append(cellId).append(".artifactRevision=")
+                        .append(configuration.artifactRevision).append('\n');
+            }
             index++;
         }
         for (Pair pair : spec.pairs.values()) {
@@ -421,11 +468,23 @@ final class MatrixSpecification {
         final String id;
         final String serverProperties;
         final String artifact;
+        final String artifactPath;
+        final String artifactSha256;
+        final String artifactRevision;
 
-        Configuration(String id, String serverProperties, String artifact) {
+        Configuration(
+                String id,
+                String serverProperties,
+                String artifact,
+                String artifactPath,
+                String artifactSha256,
+                String artifactRevision) {
             this.id = id;
             this.serverProperties = serverProperties;
             this.artifact = artifact;
+            this.artifactPath = artifactPath;
+            this.artifactSha256 = artifactSha256;
+            this.artifactRevision = artifactRevision;
         }
     }
 
@@ -495,26 +554,73 @@ final class MatrixSpecification {
     /**
      * Server JAR selected by a configuration.
      * {@code current} is the Gabbro JAR already supplied to this process.
-     * A later comparison can resolve a second verified JAR in {@link #resolve}.
-     * This method does not check out another revision and does not run a build.
+     * {@code explicit} is a prebuilt JAR named by path, SHA-256, and source revision.
+     * Resolution reads that file and checks the hash. It does not check out a revision,
+     * launch a build, or run a shell command.
      */
     static final class ArtifactReference {
         static final String CURRENT = "current";
+        static final String EXPLICIT = "explicit";
 
         private ArtifactReference() {
         }
 
-        static Path resolve(String reference, Path currentJar) {
-            if (!CURRENT.equals(reference)) {
+        static void requireKnown(String reference) {
+            if (!CURRENT.equals(reference) && !EXPLICIT.equals(reference)) {
                 throw new IllegalArgumentException(
                         "Server artifact '"
                                 + reference
-                                + "' cannot be compared yet. This runner only measures the current Gabbro JAR"
-                                + " (artifact=current). A later change can resolve a second verified JAR in"
-                                + " ArtifactReference.resolve. It must not switch Git checkouts or launch a build"
-                                + " from the matrix.");
+                                + "' is not a known ArtifactReference.resolve token."
+                                + " Use artifact=current, or artifact=explicit with artifactPath, artifactSha256,"
+                                + " and artifactRevision for a prebuilt JAR."
+                                + " The matrix does not switch Git checkouts, launch a build, or run a shell command.");
             }
-            return currentJar;
+        }
+
+        static Resolved resolve(Configuration configuration, Path projectDir, Path currentJar) {
+            requireKnown(configuration.artifact);
+            if (CURRENT.equals(configuration.artifact)) {
+                if (currentJar == null || !Files.isRegularFile(currentJar)) {
+                    throw new IllegalStateException(
+                            "Refusing to launch because artifact=current has no Gabbro JAR."
+                                    + " No server or client was launched.");
+                }
+                return new Resolved(CURRENT, currentJar, BenchmarkFiles.sha256(currentJar), "none");
+            }
+            Path path = Path.of(configuration.artifactPath);
+            Path resolved = path.isAbsolute() ? path.normalize() : projectDir.resolve(path).normalize();
+            if (!Files.isRegularFile(resolved)) {
+                throw new IllegalStateException(
+                        "Refusing to launch because explicit Gabbro artifact "
+                                + resolved
+                                + " is missing. No server or client was launched.");
+            }
+            String actual = BenchmarkFiles.sha256(resolved);
+            if (!actual.equals(configuration.artifactSha256)) {
+                throw new IllegalStateException(
+                        "Refusing to launch because explicit Gabbro artifact "
+                                + resolved
+                                + " SHA-256 is "
+                                + actual
+                                + " not "
+                                + configuration.artifactSha256
+                                + ". No server or client was launched.");
+            }
+            return new Resolved(EXPLICIT, resolved, actual, configuration.artifactRevision);
+        }
+    }
+
+    static final class Resolved {
+        final String reference;
+        final Path path;
+        final String sha256;
+        final String revision;
+
+        Resolved(String reference, Path path, String sha256, String revision) {
+            this.reference = reference;
+            this.path = path;
+            this.sha256 = sha256;
+            this.revision = revision;
         }
     }
 }
