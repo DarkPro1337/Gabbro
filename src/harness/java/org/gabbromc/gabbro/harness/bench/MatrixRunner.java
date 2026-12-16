@@ -251,7 +251,7 @@ public final class MatrixRunner {
                 configuration, options.projectDir, options.gabbroJar);
         ClientBenchmark.Options cellOptions = options.forCell(
                 cell.workload, spec.warmupSeconds, spec.measureSeconds, spec.jfr, configuration.serverProperties)
-                .withServerArtifact(selected.path, selected.reference, selected.revision);
+                .withServerArtifact(selected.path, selected.reference, selected.revision, selected.sha256);
         String[] sessionId = new String[1];
         Path[] sessionDir = new Path[1];
         try {

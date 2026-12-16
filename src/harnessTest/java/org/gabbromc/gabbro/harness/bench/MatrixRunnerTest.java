@@ -311,6 +311,49 @@ class MatrixRunnerTest {
     }
 
     @Test
+    void installedGabbroJarHashIsTheCopiedFileAndMustMatchTheConfiguration(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        Path candidate = project.resolve("inputs/candidate.jar");
+        Files.writeString(candidate, "candidate-bytes", StandardCharsets.UTF_8);
+        String candidateSha = BenchmarkFiles.sha256(candidate);
+        String revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        ClientBenchmark.Options selected = harness.options.withServerArtifact(candidate, "explicit", revision, candidateSha);
+        ClientBenchmark.Allocation allocation = ClientBenchmark.allocate(selected, null);
+        Path workDir = allocation.sessionDir.resolve("run-1");
+        String installedSha = ClientBenchmark.installGabbroJar(selected, workDir);
+        Path installed = workDir.resolve("mods").resolve("gabbro.jar");
+        assertEquals(candidateSha, installedSha);
+        assertEquals(candidateSha, BenchmarkFiles.sha256(installed));
+        Files.writeString(candidate, "replaced-after-copy", StandardCharsets.UTF_8);
+        assertEquals(installedSha, BenchmarkFiles.sha256(installed));
+        assertFalse(installedSha.equals(BenchmarkFiles.sha256(candidate)));
+        ClientBenchmark.recordInstalledGabbroSha256(allocation.sessionDir, installedSha);
+        String manifest = Files.readString(allocation.sessionDir.resolve("client-manifest.properties"));
+        assertTrue(manifest.contains("gabbroJarSha256=" + installedSha));
+        assertFalse(manifest.contains("gabbroJarSha256=" + BenchmarkFiles.sha256(candidate)));
+
+        Path rejectedWork = allocation.sessionDir.resolve("run-rejected");
+        ClientBenchmark.Options wrong = harness.options.withServerArtifact(
+                candidate,
+                "explicit",
+                revision,
+                "0000000000000000000000000000000000000000000000000000000000000000");
+        IllegalStateException refused = assertThrows(
+                IllegalStateException.class, () -> ClientBenchmark.installGabbroJar(wrong, rejectedWork));
+        Path rejectedJar = rejectedWork.resolve("mods").resolve("gabbro.jar");
+        assertTrue(refused.getMessage().contains(rejectedJar.toString()));
+        assertTrue(refused.getMessage().contains(BenchmarkFiles.sha256(rejectedJar)));
+        assertTrue(refused.getMessage().contains("No server or client was launched"));
+
+        String processSha = BenchmarkFiles.sha256(harness.options.gabbroJar);
+        ClientBenchmark.Options current = harness.options.withServerArtifact(
+                harness.options.gabbroJar, "current", "none", processSha);
+        Path currentWork = allocation.sessionDir.resolve("run-current");
+        assertEquals(processSha, ClientBenchmark.installGabbroJar(current, currentWork));
+        assertEquals(processSha, BenchmarkFiles.sha256(currentWork.resolve("mods").resolve("gabbro.jar")));
+    }
+
+    @Test
     void continuationRejectsAReplacedExplicitArtifact(@TempDir Path project) throws Exception {
         Harness harness = Harness.open(project);
         Path candidate = project.resolve("inputs/candidate.jar");

@@ -111,7 +111,13 @@ public final class ClientBenchmark {
         }
         String status = failed ? "failed" : (incomplete ? "incomplete" : "completed");
         BenchmarkFiles.write(allocation.sessionDir.resolve("client-manifest.properties"), manifest(
-                allocation.sessionId, allocation.started, options, allocation.fixtureHash, allocation.provenance, status));
+                allocation.sessionId,
+                allocation.started,
+                options,
+                allocation.fixtureHash,
+                allocation.provenance,
+                status,
+                allocation.run.installedGabbroSha256));
         BenchmarkFiles.write(allocation.sessionDir.resolve("git-status.txt"), allocation.provenance.porcelain);
         writeStatus(allocation.sessionDir, status);
         log("Client benchmark " + status + " " + allocation.sessionDir);
@@ -137,7 +143,7 @@ public final class ClientBenchmark {
         BenchmarkFiles.write(sessionDir.resolve("client-launch.txt"), ClientInstance.launchConfig(
                 options.clientJava.toString(), 854, 480, 30, false));
         BenchmarkFiles.write(sessionDir.resolve("client-manifest.properties"), manifest(
-                sessionId, now, options, fixtureHash, provenance, "incomplete"));
+                sessionId, now, options, fixtureHash, provenance, "incomplete", null));
         BenchmarkFiles.write(sessionDir.resolve("summary.tsv"), header());
         log("Client benchmark " + sessionId + " workload=" + options.workload
                 + " warmup=" + options.warmupSeconds + " measure=" + options.measureSeconds
@@ -182,8 +188,9 @@ public final class ClientBenchmark {
         SessionPaths.createFresh(workDir.toString());
         BenchmarkFiles.extractRuntime(options.babricZip, workDir);
         Files.copy(options.upstreamJar, workDir.resolve("server.jar"));
-        Files.createDirectories(workDir.resolve("mods"));
-        Files.copy(options.gabbroJar, workDir.resolve("mods").resolve("gabbro.jar"));
+        String installedGabbroSha = installGabbroJar(options, workDir);
+        run.installedGabbroSha256 = installedGabbroSha;
+        recordInstalledGabbroSha256(sessionDir, installedGabbroSha);
         BenchmarkFiles.writeServerProperties(workDir, PORT);
         BenchmarkFiles.copyWorld(fixture, workDir.resolve("baseline"));
         Map<String, String> regionsBefore = RegionCensus.snapshot(workDir.resolve("baseline"));
@@ -837,13 +844,61 @@ public final class ClientBenchmark {
         return text.toString();
     }
 
+    /**
+     * Copies the selected Gabbro JAR to {@code mods/gabbro.jar} and returns the SHA-256 of that
+     * installed file. The hash must equal the configuration hash. A mismatch throws before the
+     * caller starts a server or a client.
+     */
+    static String installGabbroJar(Options options, Path workDir) throws IOException {
+        Path installed = workDir.resolve("mods").resolve("gabbro.jar");
+        Files.createDirectories(installed.getParent());
+        Files.copy(options.gabbroJar, installed);
+        String installedSha = BenchmarkFiles.sha256(installed);
+        String expected = options.expectedGabbroSha256;
+        if (expected == null || expected.isBlank()) {
+            expected = BenchmarkFiles.sha256(options.gabbroJar);
+        }
+        if (!installedSha.equals(expected)) {
+            throw new IllegalStateException(
+                    "Refusing to launch because the installed Gabbro JAR "
+                            + installed
+                            + " SHA-256 is "
+                            + installedSha
+                            + " not "
+                            + expected
+                            + ". No server or client was launched.");
+        }
+        return installedSha;
+    }
+
+    static void recordInstalledGabbroSha256(Path sessionDir, String installedSha256) {
+        Path manifest = sessionDir.resolve("client-manifest.properties");
+        String text;
+        try {
+            text = Files.readString(manifest);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not read " + manifest);
+        }
+        String marker = "gabbroJarSha256=";
+        int start = text.indexOf(marker);
+        if (start < 0) {
+            throw new IllegalStateException("Session manifest is missing gabbroJarSha256");
+        }
+        int end = text.indexOf('\n', start);
+        if (end < 0) {
+            end = text.length();
+        }
+        BenchmarkFiles.write(manifest, text.substring(0, start) + marker + installedSha256 + text.substring(end));
+    }
+
     private static String manifest(
             String sessionId,
             Instant started,
             Options options,
             String fixtureHash,
             Provenance provenance,
-            String status) {
+            String status,
+            String installedGabbroSha256) {
         String startedUtc = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
                 .withZone(ZoneOffset.UTC)
                 .format(started);
@@ -863,7 +918,7 @@ public final class ClientBenchmark {
                 + "babricZipSha256=" + provenance.babricSha + "\n"
                 + "clientJarSha256=" + BenchmarkFiles.sha256(options.clientJar) + "\n"
                 + "testkitJarSha256=" + BenchmarkFiles.sha256(options.testkitJar) + "\n"
-                + "gabbroJarSha256=" + BenchmarkFiles.sha256(options.gabbroJar) + "\n"
+                + "gabbroJarSha256=" + gabbroJarSha256(options, installedGabbroSha256) + "\n"
                 + "gabbroArtifact=" + options.artifactReference + "\n"
                 + "gabbroArtifactRevision=" + options.artifactRevision + "\n"
                 + "serverJavaVersion=" + provenance.serverJava + "\n"
@@ -877,6 +932,13 @@ public final class ClientBenchmark {
                 + "renderDistance=10\n"
                 + "clientJava=" + options.clientJava.toString().replace('\\', '/') + "\n"
                 + "status=" + status + "\n";
+    }
+
+    private static String gabbroJarSha256(Options options, String installedGabbroSha256) {
+        if (installedGabbroSha256 != null) {
+            return installedGabbroSha256;
+        }
+        return BenchmarkFiles.sha256(options.gabbroJar);
     }
 
     private static String header() {
@@ -1008,6 +1070,7 @@ public final class ClientBenchmark {
         Path sessionDir;
         Path instanceDir;
         Process server;
+        String installedGabbroSha256;
         BufferedWriter serverIn;
         Process client;
         Path prismLog;
@@ -1036,6 +1099,7 @@ public final class ClientBenchmark {
         final Path clientJava;
         final String artifactReference;
         final String artifactRevision;
+        final String expectedGabbroSha256;
 
         private Options(
                 Path projectDir,
@@ -1057,7 +1121,8 @@ public final class ClientBenchmark {
                 String serverProperties,
                 Path clientJava,
                 String artifactReference,
-                String artifactRevision) {
+                String artifactRevision,
+                String expectedGabbroSha256) {
             this.projectDir = projectDir;
             this.javaExecutable = javaExecutable;
             this.upstreamJar = upstreamJar;
@@ -1078,6 +1143,7 @@ public final class ClientBenchmark {
             this.clientJava = clientJava;
             this.artifactReference = artifactReference;
             this.artifactRevision = artifactRevision;
+            this.expectedGabbroSha256 = expectedGabbroSha256;
         }
 
         static Options parse(String[] args) {
@@ -1129,7 +1195,8 @@ public final class ClientBenchmark {
                     properties,
                     clientJava,
                     "current",
-                    "none");
+                    "none",
+                    null);
             requireFile(options.javaExecutable, "Java executable");
             requireFile(options.upstreamJar, "Upstream JAR");
             requireFile(options.babricZip, "Babric zip");
@@ -1191,7 +1258,8 @@ public final class ClientBenchmark {
                     "",
                     clientJava,
                     "current",
-                    "none");
+                    "none",
+                    null);
         }
 
         private Options copy(
@@ -1221,12 +1289,16 @@ public final class ClientBenchmark {
                     serverProperties,
                     clientJava,
                     artifactReference,
-                    artifactRevision);
+                    artifactRevision,
+                    expectedGabbroSha256);
         }
 
-        Options withServerArtifact(Path gabbroJar, String artifactReference, String artifactRevision) {
+        Options withServerArtifact(Path gabbroJar, String artifactReference, String artifactRevision, String artifactSha256) {
             if (gabbroJar == null || artifactReference == null || artifactRevision == null || artifactRevision.isBlank()) {
                 throw new IllegalArgumentException("a matrix cell needs the selected Gabbro JAR and its revision");
+            }
+            if (artifactSha256 == null || !artifactSha256.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("a matrix cell needs the SHA-256 of the selected Gabbro JAR");
             }
             return new Options(
                     projectDir,
@@ -1248,7 +1320,8 @@ public final class ClientBenchmark {
                     serverProperties,
                     clientJava,
                     artifactReference,
-                    artifactRevision);
+                    artifactRevision,
+                    artifactSha256);
         }
 
         private static int parseRuns(String raw) {
