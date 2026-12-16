@@ -58,7 +58,8 @@ public final class ClientBenchmark {
         Run run = new Run();
         try {
             log("Benchmark lock acquired " + lockPath);
-            return session(options, run);
+            Allocation allocation = allocate(options, run, null);
+            return runAllocated(options, allocation);
         } catch (Exception failure) {
             if (run.sessionDir != null) {
                 writeStatus(run.sessionDir, "failed");
@@ -78,39 +79,25 @@ public final class ClientBenchmark {
         }
     }
 
-    private static int session(Options options, Run run) throws Exception {
-        Instant now = Instant.now();
-        String sessionId = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'")
-                .withZone(ZoneOffset.UTC)
-                .format(now)
-                + "-"
-                + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        Path sessionDir = options.projectDir.resolve("run/benchmarks/sessions").resolve(sessionId);
-        SessionPaths.createFresh(sessionDir.toString());
-        run.sessionDir = sessionDir;
-        writeStatus(sessionDir, "incomplete");
-        run.instanceDir = options.instanceDir;
-        Path fixture = options.projectDir.resolve("run/benchmarks/fixtures").resolve(FIXTURE).resolve("baseline");
-        if (!Files.isRegularFile(fixture.resolve("level.dat"))) {
-            throw new IllegalStateException("Fixture " + FIXTURE + " is missing at " + fixture);
-        }
-        String fixtureHash = BenchmarkFiles.sha256(fixture.resolve("level.dat"));
-        WorkloadCatalog.Workload workload = WorkloadCatalog.require(options.workload);
-        BenchmarkFiles.write(sessionDir.resolve("scenario.txt"), scenarioText(workload, options));
-        BenchmarkFiles.write(sessionDir.resolve("client-launch.txt"), ClientInstance.launchConfig(
-                options.clientJava.toString(), 854, 480, 30, false));
-        BenchmarkFiles.write(sessionDir.resolve("client-manifest.properties"), manifest(
-                sessionId, now, options, fixtureHash, provenance(options), "incomplete"));
-        BenchmarkFiles.write(sessionDir.resolve("summary.tsv"), header());
-        log("Client benchmark " + sessionId + " workload=" + options.workload
-                + " warmup=" + options.warmupSeconds + " measure=" + options.measureSeconds
-                + " runs=" + options.runs + " jfr=" + options.jfr
-                + " clientJava=" + options.clientJava);
-        Provenance provenance = provenance(options);
+    /**
+     * Creates one session directory and returns its id before any server or client process starts.
+     * The caller keeps the benchmark lock. This method does not acquire it.
+     */
+    static Allocation allocate(Options options, SessionAllocated listener) throws Exception {
+        return allocate(options, new Run(), listener);
+    }
+
+    /**
+     * Runs an allocated session. The caller keeps the benchmark lock and must {@link #release}
+     * the allocation afterwards. This method does not acquire the lock.
+     */
+    static int runAllocated(Options options, Allocation allocation) throws Exception {
+        Run run = allocation.run;
         boolean failed = false;
         boolean incomplete = false;
+        Path sessionDir = allocation.sessionDir;
         for (int index = 1; index <= options.runs; index++) {
-            String line = oneRun(options, run, sessionDir, fixture, index);
+            String line = oneRun(options, run, sessionDir, allocation.fixture, index);
             BenchmarkFiles.append(sessionDir.resolve("summary.tsv"), line);
             if (line.startsWith(index + "\tcompleted\t")) {
                 continue;
@@ -123,12 +110,71 @@ public final class ClientBenchmark {
             break;
         }
         String status = failed ? "failed" : (incomplete ? "incomplete" : "completed");
-        BenchmarkFiles.write(sessionDir.resolve("client-manifest.properties"), manifest(
-                sessionId, now, options, fixtureHash, provenance, status));
-        BenchmarkFiles.write(sessionDir.resolve("git-status.txt"), provenance.porcelain);
-        writeStatus(sessionDir, status);
-        log("Client benchmark " + status + " " + sessionDir);
+        BenchmarkFiles.write(allocation.sessionDir.resolve("client-manifest.properties"), manifest(
+                allocation.sessionId, allocation.started, options, allocation.fixtureHash, allocation.provenance, status));
+        BenchmarkFiles.write(allocation.sessionDir.resolve("git-status.txt"), allocation.provenance.porcelain);
+        writeStatus(allocation.sessionDir, status);
+        log("Client benchmark " + status + " " + allocation.sessionDir);
         return "completed".equals(status) ? 0 : 1;
+    }
+
+    private static Allocation allocate(Options options, Run run, SessionAllocated listener) throws Exception {
+        Instant now = Instant.now();
+        String sessionId = newId(now);
+        Path sessionDir = options.projectDir.resolve("run/benchmarks/sessions").resolve(sessionId);
+        SessionPaths.createFresh(sessionDir.toString());
+        run.sessionDir = sessionDir;
+        writeStatus(sessionDir, "incomplete");
+        run.instanceDir = options.instanceDir;
+        Path fixture = options.projectDir.resolve("run/benchmarks/fixtures").resolve(FIXTURE).resolve("baseline");
+        if (!Files.isRegularFile(fixture.resolve("level.dat"))) {
+            throw new IllegalStateException("Fixture " + FIXTURE + " is missing at " + fixture);
+        }
+        String fixtureHash = BenchmarkFiles.sha256(fixture.resolve("level.dat"));
+        WorkloadCatalog.Workload workload = WorkloadCatalog.require(options.workload);
+        Provenance provenance = provenance(options);
+        BenchmarkFiles.write(sessionDir.resolve("scenario.txt"), scenarioText(workload, options));
+        BenchmarkFiles.write(sessionDir.resolve("client-launch.txt"), ClientInstance.launchConfig(
+                options.clientJava.toString(), 854, 480, 30, false));
+        BenchmarkFiles.write(sessionDir.resolve("client-manifest.properties"), manifest(
+                sessionId, now, options, fixtureHash, provenance, "incomplete"));
+        BenchmarkFiles.write(sessionDir.resolve("summary.tsv"), header());
+        log("Client benchmark " + sessionId + " workload=" + options.workload
+                + " warmup=" + options.warmupSeconds + " measure=" + options.measureSeconds
+                + " runs=" + options.runs + " jfr=" + options.jfr
+                + " clientJava=" + options.clientJava);
+        if (listener != null) {
+            listener.allocated(sessionId, sessionDir);
+        }
+        return new Allocation(sessionId, sessionDir, now, fixtureHash, provenance, fixture, run);
+    }
+
+    static String newId(Instant now) {
+        return DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'")
+                .withZone(ZoneOffset.UTC)
+                .format(now)
+                + "-"
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
+    static void release(Allocation allocation) {
+        cleanup(allocation == null ? new Run() : allocation.run);
+    }
+
+    static boolean clientAlive(Allocation allocation) {
+        return allocation != null && OwnedProcess.alive(allocation.run.client);
+    }
+
+    static void mark(Path sessionDir, String status) {
+        writeStatus(sessionDir, status);
+    }
+
+    static List<String> summaryColumns() {
+        return List.of(header().trim().split("\t", -1));
+    }
+
+    static String summaryHeader() {
+        return header();
     }
 
     private static String oneRun(Options options, Run run, Path sessionDir, Path fixture, int index) throws Exception {
@@ -924,6 +970,38 @@ public final class ClientBenchmark {
         }
     }
 
+    /** Notified after the session directory exists and before any server or client process starts. */
+    interface SessionAllocated {
+        void allocated(String sessionId, Path sessionDir);
+    }
+
+    static final class Allocation {
+        final String sessionId;
+        final Path sessionDir;
+        final Instant started;
+        final String fixtureHash;
+        final Provenance provenance;
+        final Path fixture;
+        final Run run;
+
+        private Allocation(
+                String sessionId,
+                Path sessionDir,
+                Instant started,
+                String fixtureHash,
+                Provenance provenance,
+                Path fixture,
+                Run run) {
+            this.sessionId = sessionId;
+            this.sessionDir = sessionDir;
+            this.started = started;
+            this.fixtureHash = fixtureHash;
+            this.provenance = provenance;
+            this.fixture = fixture;
+            this.run = run;
+        }
+    }
+
     private static final class Run {
         Path sessionDir;
         Path instanceDir;
@@ -1054,6 +1132,82 @@ public final class ClientBenchmark {
                 throw new IllegalArgumentException("Prism data directory is missing: " + options.prismData);
             }
             return options;
+        }
+
+        Options forCell(String workload, long warmupSeconds, long measureSeconds, boolean jfr, String serverProperties) {
+            WorkloadCatalog.require(workload);
+            DurationLimits.requireNanosSum(warmupSeconds, measureSeconds);
+            if (warmupSeconds < 0L || measureSeconds < 1L) {
+                throw new IllegalArgumentException("a matrix cell needs a non-negative warmup and a positive measurement");
+            }
+            ServerProperties.jvmArguments(serverProperties == null ? "" : serverProperties);
+            return copy(workload, warmupSeconds, measureSeconds, 1, jfr, serverProperties == null ? "" : serverProperties);
+        }
+
+        /**
+         * Builds options for a portable test. It does not launch Prism or require the game JAR.
+         * The real client benchmark still enters through {@link #parse}.
+         */
+        static Options materialize(
+                Path projectDir,
+                Path javaExecutable,
+                Path upstreamJar,
+                Path babricZip,
+                Path gabbroJar,
+                Path testkitJar,
+                Path clientJar,
+                Path instanceZip,
+                Path prismExecutable,
+                Path prismData,
+                Path instanceDir,
+                Path clientJava) {
+            return new Options(
+                    projectDir,
+                    javaExecutable,
+                    upstreamJar,
+                    babricZip,
+                    gabbroJar,
+                    testkitJar,
+                    clientJar,
+                    instanceZip,
+                    prismExecutable,
+                    prismData,
+                    instanceDir,
+                    "connected-idle",
+                    2L,
+                    5L,
+                    1,
+                    false,
+                    "",
+                    clientJava);
+        }
+
+        private Options copy(
+                String workload,
+                long warmupSeconds,
+                long measureSeconds,
+                int runs,
+                boolean jfr,
+                String serverProperties) {
+            return new Options(
+                    projectDir,
+                    javaExecutable,
+                    upstreamJar,
+                    babricZip,
+                    gabbroJar,
+                    testkitJar,
+                    clientJar,
+                    instanceZip,
+                    prismExecutable,
+                    prismData,
+                    instanceDir,
+                    workload,
+                    warmupSeconds,
+                    measureSeconds,
+                    runs,
+                    jfr,
+                    serverProperties,
+                    clientJava);
         }
 
         private static int parseRuns(String raw) {

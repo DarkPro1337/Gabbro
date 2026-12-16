@@ -243,6 +243,8 @@ The 12 Dec 2026 session that used the console commands above is `docs/benchmarks
 
 The client prepares, then the server arms its existing window. For both MVP workloads the client action starts when warmup is armed and continues until the window closes. Login and the initial chunk download stay outside that window. The same warmup and measurement durations are used for every configuration in a comparison. Details, the spawn route, and the one-time Prism setup are in `docs/testkit.md`.
 
+`clientBenchmarkMatrix` repeats that single-session path in an explicit order. Each cell still gets its own JVM and fixture copy. Pair membership is declared in the specification. It is not inferred from directory timestamps. See `docs/benchmarks/matrix.md`.
+
 TestKit does not add `-XX:StartFlightRecording`. A profiled run has one recording, started by the existing `profile` command, and `completed` requires `GABBRO_PROFILE_COMPLETED` plus the profile evidence files. The GC summary keeps whole-process pauses separate from the measurement window. An unprofiled window cut is labeled approximate. `completed` also requires a normal server shutdown and a client process that exited without being killed. The time `START` is written is recorded separately from the client's first running tick.
 
 ## Loaded-chunk lookup comparison

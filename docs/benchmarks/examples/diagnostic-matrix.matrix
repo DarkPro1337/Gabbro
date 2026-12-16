@@ -1,0 +1,43 @@
+# Short infrastructure check. Both workloads, both lookup settings,
+# one A-then-B idle pair and one B-then-A movement pair.
+# Windows are diagnostic. Lap count and distance are not pinned to the
+# 120-second M2.2 observations.
+
+format=1
+warmupSeconds=2
+measureSeconds=5
+jfr=false
+
+configuration lookup-on
+serverProperties=gabbro.optimization.loaded-chunk-lookup=true
+artifact=current
+
+configuration lookup-off
+serverProperties=gabbro.optimization.loaded-chunk-lookup=false
+artifact=current
+
+workload connected-idle
+minLaps=0
+maxLaps=0
+minClientTicks=1
+maxFenceViolations=0
+requireNoGeneration=true
+
+workload spawn-neighborhood
+requireWaypointOrder=true
+minClientTicks=1
+maxFenceViolations=0
+requireNoGeneration=true
+
+cell idle-on configuration=lookup-on workload=connected-idle
+cell idle-off configuration=lookup-off workload=connected-idle
+cell move-off configuration=lookup-off workload=spawn-neighborhood
+cell move-on configuration=lookup-on workload=spawn-neighborhood
+
+pair idle a=idle-on b=idle-off
+pair move a=move-on b=move-off
+
+order idle-on
+order idle-off
+order move-off
+order move-on

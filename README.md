@@ -53,6 +53,8 @@ Connect to `127.0.0.1:35583`. You can use `profile connected-idle 10 120` in the
 
 The development tasks use disposable worlds under `run/`. They aren't intended for hosting a live server.
 
+`clientBenchmark` runs one TestKit session. `clientBenchmarkMatrix` orders those sessions into explicit pairs. Setup is in [TestKit](docs/testkit.md) and [the matrix runner](docs/benchmarks/matrix.md).
+
 ## Documentation
 
 - [Local development](docs/development.md)
@@ -63,6 +65,7 @@ The development tasks use disposable worlds under `run/`. They aren't intended f
 - [Connected-player profiling](docs/benchmarks/m2.1-findings.md)
 - [Loaded-chunk lookup](docs/adr/0002-loaded-chunk-lookup.md)
 - [M2.2 findings](docs/benchmarks/m2.2-findings.md)
+- [Paired benchmark matrix](docs/benchmarks/matrix.md)
 
 ## License
 
