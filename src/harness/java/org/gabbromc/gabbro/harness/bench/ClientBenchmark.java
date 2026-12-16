@@ -864,6 +864,8 @@ public final class ClientBenchmark {
                 + "clientJarSha256=" + BenchmarkFiles.sha256(options.clientJar) + "\n"
                 + "testkitJarSha256=" + BenchmarkFiles.sha256(options.testkitJar) + "\n"
                 + "gabbroJarSha256=" + BenchmarkFiles.sha256(options.gabbroJar) + "\n"
+                + "gabbroArtifact=" + options.artifactReference + "\n"
+                + "gabbroArtifactRevision=" + options.artifactRevision + "\n"
                 + "serverJavaVersion=" + provenance.serverJava + "\n"
                 + "clientJavaVersion=" + provenance.clientJava + "\n"
                 + "serverProperties=" + (options.serverProperties == null || options.serverProperties.isBlank()
@@ -1032,6 +1034,8 @@ public final class ClientBenchmark {
         final boolean jfr;
         final String serverProperties;
         final Path clientJava;
+        final String artifactReference;
+        final String artifactRevision;
 
         private Options(
                 Path projectDir,
@@ -1051,7 +1055,9 @@ public final class ClientBenchmark {
                 int runs,
                 boolean jfr,
                 String serverProperties,
-                Path clientJava) {
+                Path clientJava,
+                String artifactReference,
+                String artifactRevision) {
             this.projectDir = projectDir;
             this.javaExecutable = javaExecutable;
             this.upstreamJar = upstreamJar;
@@ -1070,6 +1076,8 @@ public final class ClientBenchmark {
             this.jfr = jfr;
             this.serverProperties = serverProperties;
             this.clientJava = clientJava;
+            this.artifactReference = artifactReference;
+            this.artifactRevision = artifactRevision;
         }
 
         static Options parse(String[] args) {
@@ -1119,7 +1127,9 @@ public final class ClientBenchmark {
                     runs,
                     jfr,
                     properties,
-                    clientJava);
+                    clientJava,
+                    "current",
+                    "none");
             requireFile(options.javaExecutable, "Java executable");
             requireFile(options.upstreamJar, "Upstream JAR");
             requireFile(options.babricZip, "Babric zip");
@@ -1179,7 +1189,9 @@ public final class ClientBenchmark {
                     1,
                     false,
                     "",
-                    clientJava);
+                    clientJava,
+                    "current",
+                    "none");
         }
 
         private Options copy(
@@ -1207,7 +1219,36 @@ public final class ClientBenchmark {
                     runs,
                     jfr,
                     serverProperties,
-                    clientJava);
+                    clientJava,
+                    artifactReference,
+                    artifactRevision);
+        }
+
+        Options withServerArtifact(Path gabbroJar, String artifactReference, String artifactRevision) {
+            if (gabbroJar == null || artifactReference == null || artifactRevision == null || artifactRevision.isBlank()) {
+                throw new IllegalArgumentException("a matrix cell needs the selected Gabbro JAR and its revision");
+            }
+            return new Options(
+                    projectDir,
+                    javaExecutable,
+                    upstreamJar,
+                    babricZip,
+                    gabbroJar,
+                    testkitJar,
+                    clientJar,
+                    instanceZip,
+                    prismExecutable,
+                    prismData,
+                    instanceDir,
+                    workload,
+                    warmupSeconds,
+                    measureSeconds,
+                    runs,
+                    jfr,
+                    serverProperties,
+                    clientJava,
+                    artifactReference,
+                    artifactRevision);
         }
 
         private static int parseRuns(String raw) {

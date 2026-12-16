@@ -42,7 +42,7 @@ order idle-off
 
 Identifiers are short lowercase tokens. Configurations, workloads, cells, pairs, and order entries cannot repeat. Every cell appears once in `order`. A cell belongs to at most one pair. The two cells in a pair use the same workload. Workload names are `connected-idle` and `spawn-neighborhood`.
 
-`artifact=current` is the Gabbro JAR of this process. Any other artifact reference is rejected. `ArtifactReference.resolve` is the extension point for a later comparison between two verified JARs. The runner does not check out another Git revision and does not run a build.
+`artifact=current` is the Gabbro JAR of this process. `artifact=explicit` is a prebuilt JAR. It requires `artifactPath`, `artifactSha256`, and `artifactRevision` on that configuration. The path is a file path, relative to the project directory or absolute. `ArtifactReference.resolve` reads the file and rejects it when the SHA-256 differs from `artifactSha256`. `artifactRevision` is the source revision recorded for that JAR. The runner does not check out another Git revision, run a build, or execute a shell command. Upstream, Babric, the client, and TestKit stay the single artifacts of this process.
 
 `serverProperties=none` passes no extra `-D` flags. `gabbro.diagnostic.loaded-chunk-consistency` is rejected. Configuration identity is the configuration id. Server properties are one field on that configuration, not the identity itself. Differential cases are not matrix cells. They are described in [differential testing](../differential.md).
 
@@ -68,7 +68,7 @@ Waypoint order is read from `progress.txt`, not from a column of `summary.tsv`. 
 
 A completed process is not an accepted cell. Acceptance also requires the existing session result: measurement line, requested and effective optimization flag, graceful client protocol, confirmed client termination without a forced game exit, graceful server shutdown, and, when `jfr=true`, the existing profile evidence. `clientExit=unavailable` stays unavailable.
 
-An accepted cell, a comparable pair, and a complete matrix are separate. A pair is comparable only when both cells are accepted, share workload, window, JFR state, fixture hash, and Gabbro JAR hash, and both use `artifact=current`. Anything else is `incomplete` or `incompatible` and has no paired difference.
+An accepted cell, a comparable pair, and a complete matrix are separate. A pair is comparable only when both cells are accepted and share workload, window, JFR state, and fixture hash. A same-artifact pair also requires one Gabbro JAR hash. A cross-artifact pair may record two Gabbro JAR hashes when each launched hash is the SHA-256 that configuration declared. Any other artifact difference is `incompatible` and has no paired difference. `executionOrder` stays the planned cell order. `acceptedOrder` stays the chronology of the accepted session ids.
 
 ## Difference and aggregation
 
@@ -96,7 +96,7 @@ Do not pass `gabbro.bench.workload`, `gabbro.bench.warmup`, `gabbro.bench.measur
 .\gradlew.bat clientBenchmarkMatrix --console=plain "-Pgabbro.bench.matrixId=<matrixId>"
 ```
 
-Continuation requires the same specification bytes and the same execution identity: Git revision, dirty state, porcelain hash, Gabbro JAR, TestKit JAR, upstream JAR, Babric zip, client JAR, fixture id and `level.dat` hash, server and client JVM versions, the pinned server JVM arguments, and the specification hash. A mismatch refuses the run and does not launch a server or a client. Start a new matrix for a different environment.
+Continuation requires the same specification bytes and the same execution identity: Git revision, dirty state, porcelain hash, the process Gabbro JAR, the artifact plan (each configuration's reference, SHA-256, and source revision), TestKit JAR, upstream JAR, Babric zip, client JAR, fixture id and `level.dat` hash, server and client JVM versions, the pinned server JVM arguments, and the specification hash. A changed explicit JAR fails that check before a server or a client starts. Start a new matrix for a different environment.
 
 Accepted cells are not rerun. If an accepted session directory is gone, or its evidence no longer meets acceptance, continuation stops instead of inventing that evidence. A failed or incomplete cell is retried with a new session id and the same cell id. The earlier attempt stays on disk. Continuation keeps `executionOrder` as the planned cell sequence. The published `acceptedOrder` follows the session ids that were actually accepted.
 
@@ -134,8 +134,7 @@ The matrix log is operational text. Acceptance is the result files and the sessi
 
 ## Limitations
 
-- Comparisons are same-artifact only. Issue #20 needs the current enabled lookup against a modified enabled lookup, with no separate feature flag. That requires resolving a second verified JAR in `ArtifactReference.resolve`. It is not implemented here.
-- The runner does not switch Git branches, build another revision, or execute a shell command from the specification.
+- A cross-artifact matrix compares prebuilt JARs named in the specification. It does not build them, switch Git branches, or execute a shell command.
 - One matrix is one JFR state and one warmup/measurement window.
 - Thresholds are whatever the specification states. The runner has no built-in six-lap or 120-second distance rule.
 - A single pair, and a median of several pairs, are observations. They are not a significance test and they are not a decision to enable an optimization.

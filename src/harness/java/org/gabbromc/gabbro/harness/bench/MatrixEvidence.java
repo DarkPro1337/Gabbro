@@ -142,7 +142,7 @@ final class MatrixEvidence {
                 results.add(PairResult.withheld(pair, a, b, execution, accepted, "incomplete", reason));
                 continue;
             }
-            String incompatible = incompatible(a, b);
+            String incompatible = incompatible(spec, a, b);
             if (!incompatible.isEmpty()) {
                 results.add(PairResult.withheld(pair, a, b, execution, accepted, "incompatible", incompatible));
                 continue;
@@ -223,6 +223,10 @@ final class MatrixEvidence {
     }
 
     static String summary(List<PairResult> pairs) {
+        return summary(pairs, false);
+    }
+
+    static String summary(List<PairResult> pairs, boolean crossArtifact) {
         StringBuilder text = new StringBuilder();
         text.append("differenceSign=value(cellA)-value(cellB)\n");
         text.append("executionOrder=planned-cell-order\n");
@@ -230,8 +234,8 @@ final class MatrixEvidence {
         text.append("classification=not-evaluated\n");
         text.append("note=A negative difference means cell A recorded a lower value than cell B. ")
                 .append("This file does not decide whether a difference is an improvement.\n");
-        text.append("comparisonMode=same-artifact\n");
-        text.append("crossArtifact=unsupported\n");
+        text.append("comparisonMode=").append(crossArtifact ? "cross-artifact" : "same-artifact").append('\n');
+        text.append("crossArtifact=").append(crossArtifact ? "planned" : "not-requested").append('\n');
         text.append("extension=ArtifactReference.resolve\n");
         text.append("repetition=paired-session\n");
         text.append("tickIndependence=false\n");
@@ -321,7 +325,18 @@ final class MatrixEvidence {
         compare(problems, "manifest-properties", manifest.get("serverProperties"), expectedProperties);
         compare(problems, "manifest-fixture", manifest.get("fixture"), identity.value("fixture"));
         compare(problems, "manifest-fixture-hash", manifest.get("fixtureLevelDatSha256"), identity.value("fixtureLevelDatSha256"));
-        compare(problems, "manifest-gabbro", manifest.get("gabbroJarSha256"), identity.value("gabbroJarSha256"));
+        MatrixSpecification.Configuration configuration = spec.configurations.get(cell.configurationId);
+        String expectedGabbro = configuration.artifactSha256 == null
+                ? identity.value("gabbroJarSha256")
+                : configuration.artifactSha256;
+        compare(problems, "manifest-gabbro", manifest.get("gabbroJarSha256"), expectedGabbro);
+        if (configuration.artifactSha256 == null) {
+            compare(problems, "manifest-artifact", manifest.get("gabbroArtifact"), "current");
+            compare(problems, "manifest-artifact-revision", manifest.get("gabbroArtifactRevision"), "none");
+        } else {
+            compare(problems, "manifest-artifact", manifest.get("gabbroArtifact"), "explicit");
+            compare(problems, "manifest-artifact-revision", manifest.get("gabbroArtifactRevision"), configuration.artifactRevision);
+        }
         compare(problems, "manifest-testkit", manifest.get("testkitJarSha256"), identity.value("testkitJarSha256"));
         compare(problems, "manifest-upstream", manifest.get("upstreamJarSha256"), identity.value("upstreamJarSha256"));
         compare(problems, "manifest-babric", manifest.get("babricZipSha256"), identity.value("babricZipSha256"));
@@ -765,7 +780,7 @@ final class MatrixEvidence {
         return "cell " + pair.cellB + " " + (b == null ? "missing" : b.reason);
     }
 
-    private static String incompatible(Observation a, Observation b) {
+    private static String incompatible(MatrixSpecification spec, Observation a, Observation b) {
         if (a.jfr != b.jfr) {
             return "profiled-and-unprofiled";
         }
@@ -775,13 +790,43 @@ final class MatrixEvidence {
         if (a.warmupSeconds != b.warmupSeconds || a.measureSeconds != b.measureSeconds) {
             return "window";
         }
-        if (!a.gabbroJarSha256.equals(b.gabbroJarSha256) || a.gabbroJarSha256.isBlank()) {
+        if (!plannedArtifacts(spec, a, b)) {
             return "artifact-identity";
         }
         if (!a.fixtureHash.equals(b.fixtureHash) || a.fixtureHash.isBlank()) {
             return "fixture";
         }
         return "";
+    }
+
+    /**
+     * Same-artifact pairs still require one Gabbro JAR hash.
+     * A cross-artifact pair may use two hashes when each hash is the one that configuration declared.
+     * Any other difference is unplanned.
+     */
+    private static boolean plannedArtifacts(MatrixSpecification spec, Observation a, Observation b) {
+        MatrixSpecification.Configuration left = spec.configurations.get(a.configurationId);
+        MatrixSpecification.Configuration right = spec.configurations.get(b.configurationId);
+        if (left == null || right == null) {
+            return false;
+        }
+        if (!matchesDeclaredJar(left, a.gabbroJarSha256) || !matchesDeclaredJar(right, b.gabbroJarSha256)) {
+            return false;
+        }
+        if (left.artifactSha256 == null && right.artifactSha256 == null) {
+            return a.gabbroJarSha256.equals(b.gabbroJarSha256);
+        }
+        return true;
+    }
+
+    private static boolean matchesDeclaredJar(MatrixSpecification.Configuration configuration, String actual) {
+        if (actual == null || actual.isBlank()) {
+            return false;
+        }
+        if (configuration.artifactSha256 == null) {
+            return true;
+        }
+        return configuration.artifactSha256.equals(actual);
     }
 
     private static String row(PairResult pair, String metric, String valueA, String valueB, String difference) {

@@ -223,6 +223,153 @@ class MatrixRunnerTest {
     }
 
     @Test
+    void explicitArtifactsLaunchVerifiedJarsAndAcceptAPlannedHashDifference(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        Path candidate = project.resolve("inputs/candidate.jar");
+        Path control = project.resolve("inputs/control.jar");
+        Files.writeString(candidate, "candidate-bytes", StandardCharsets.UTF_8);
+        Files.writeString(control, "control-bytes", StandardCharsets.UTF_8);
+        String candidateSha = BenchmarkFiles.sha256(candidate);
+        String controlSha = BenchmarkFiles.sha256(control);
+        String candidateRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        String controlRevision = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        String spec = explicitSpec(candidate, candidateSha, candidateRevision, control, controlSha, controlRevision);
+        FakeSessions sessions = new FakeSessions(project);
+        sessions.means.add("3.000");
+        sessions.means.add("4.000");
+        MatrixRunner.Outcome outcome = MatrixRunner.run(
+                harness.options, spec, null, sessions, harness.identity(spec));
+        assertEquals("completed", outcome.status, Files.readString(outcome.directory.resolve("cells.tsv")));
+        assertEquals(List.of(candidate, control), sessions.launchedJars);
+        String association = Files.readString(outcome.directory.resolve("cells/a/attempt-1.association.properties"));
+        assertTrue(association.contains("artifact=explicit"));
+        assertTrue(association.contains("artifactSha256=" + candidateSha));
+        assertTrue(association.contains("artifactRevision=" + candidateRevision));
+        String manifest = Files.readString(
+                project.resolve("run/benchmarks/sessions").resolve(sessions.sessionIds.get(0)).resolve("client-manifest.properties"));
+        assertTrue(manifest.contains("gabbroJarSha256=" + candidateSha));
+        assertTrue(manifest.contains("gabbroArtifact=explicit"));
+        assertTrue(manifest.contains("gabbroArtifactRevision=" + candidateRevision));
+        Map<String, String> row = column(Files.readString(outcome.directory.resolve("pairs.tsv")), "metric", "meanMspt");
+        assertEquals("comparable", row.get("status"));
+        assertEquals("A-then-B", row.get("executionOrder"));
+        assertEquals("A-then-B", row.get("acceptedOrder"));
+        assertEquals("-1.000", row.get("difference"));
+        String summary = Files.readString(outcome.directory.resolve("summary.properties"));
+        assertEquals("cross-artifact", value(summary, "comparisonMode"));
+        assertEquals("planned", value(summary, "crossArtifact"));
+        assertEquals("planned-cell-order", value(summary, "executionOrder"));
+        assertEquals("chronology-of-accepted-session-ids", value(summary, "acceptedOrder"));
+        String identity = Files.readString(outcome.directory.resolve("identity.properties"));
+        assertEquals("cross-artifact", value(identity, "comparisonMode"));
+        assertTrue(value(identity, "artifactPlan").contains("on=explicit:" + candidateSha + ":" + candidateRevision));
+        assertTrue(value(identity, "artifactPlan").contains("off=explicit:" + controlSha + ":" + controlRevision));
+        assertTrue(value(identity, "testkitJarSha256").matches("[0-9a-f]{64}"));
+        assertTrue(value(identity, "upstreamJarSha256").matches("[0-9a-f]{64}"));
+        assertFalse(value(identity, "upstreamJarSha256").equals(candidateSha));
+
+        FakeSessions continued = new FakeSessions(project);
+        MatrixRunner.Outcome again = MatrixRunner.run(
+                harness.options, null, outcome.matrixId, continued, harness.identity(spec));
+        assertEquals("completed", again.status);
+        assertEquals(0, continued.calls.get());
+        assertEquals("A-then-B", value(Files.readString(again.directory.resolve("plan.properties")), "pair.idle.executionOrder"));
+    }
+
+    @Test
+    void explicitArtifactRejectsAHashMismatchBeforeLaunch(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        Path candidate = project.resolve("inputs/candidate.jar");
+        Path control = project.resolve("inputs/control.jar");
+        Files.writeString(candidate, "candidate-bytes", StandardCharsets.UTF_8);
+        Files.writeString(control, "control-bytes", StandardCharsets.UTF_8);
+        String spec = explicitSpec(
+                candidate,
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                control,
+                BenchmarkFiles.sha256(control),
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        FakeSessions sessions = new FakeSessions(project);
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> harness.identity(spec));
+        assertTrue(refused.getMessage().contains("SHA-256"));
+        assertTrue(refused.getMessage().contains("No server or client was launched"));
+        assertEquals(0, sessions.calls.get());
+        assertThrows(IllegalArgumentException.class, () -> MatrixSpecification.parse(
+                spec.replace("artifactSha256=0000000000000000000000000000000000000000000000000000000000000000", "artifactSha256=short")));
+        Files.delete(control);
+        String missing = explicitSpec(
+                candidate,
+                BenchmarkFiles.sha256(candidate),
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                control,
+                BenchmarkFiles.sha256(candidate),
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        IllegalStateException absent = assertThrows(IllegalStateException.class, () -> harness.identity(missing));
+        assertTrue(absent.getMessage().contains("missing"));
+        assertTrue(absent.getMessage().contains("No server or client was launched"));
+    }
+
+    @Test
+    void continuationRejectsAReplacedExplicitArtifact(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        Path candidate = project.resolve("inputs/candidate.jar");
+        Path control = project.resolve("inputs/control.jar");
+        Files.writeString(candidate, "candidate-bytes", StandardCharsets.UTF_8);
+        Files.writeString(control, "control-bytes", StandardCharsets.UTF_8);
+        String spec = explicitSpec(
+                candidate,
+                BenchmarkFiles.sha256(candidate),
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                control,
+                BenchmarkFiles.sha256(control),
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        FakeSessions first = new FakeSessions(project);
+        first.means.add("3.000");
+        first.means.add("4.000");
+        MatrixRunner.Outcome outcome = MatrixRunner.run(
+                harness.options, spec, null, first, harness.identity(spec));
+        assertEquals("completed", outcome.status);
+        Files.writeString(candidate, "replaced-bytes", StandardCharsets.UTF_8);
+        FakeSessions second = new FakeSessions(project);
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> MatrixRunner.run(
+                harness.options, null, outcome.matrixId, second, harness.identity(spec)));
+        assertTrue(refused.getMessage().contains("SHA-256"));
+        assertTrue(refused.getMessage().contains("No server or client was launched"));
+        assertEquals(0, second.calls.get());
+    }
+
+    @Test
+    void sameArtifactPairsStillRejectAnUnplannedJarDifference() {
+        MatrixSpecification spec = MatrixSpecification.parse(pairSpec());
+        MatrixEvidence.Observation left = observation("a", false, "3.000", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        MatrixEvidence.Observation right = observation("b", false, "4.000", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        List<MatrixEvidence.PairResult> unplanned = MatrixEvidence.pairs(spec, Map.of("a", left, "b", right));
+        assertEquals("incompatible", unplanned.get(0).status);
+        assertEquals("artifact-identity", unplanned.get(0).reason);
+        assertEquals("A-then-B", unplanned.get(0).executionOrder);
+
+        String swapped = explicitSpec(
+                Path.of("candidate.jar"),
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                Path.of("control.jar"),
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        MatrixSpecification cross = MatrixSpecification.parse(swapped);
+        MatrixEvidence.Observation swappedLeft = observation(
+                "a", false, "3.000", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        List<MatrixEvidence.PairResult> exchanged = MatrixEvidence.pairs(cross, Map.of("a", swappedLeft, "b", right));
+        assertEquals("artifact-identity", exchanged.get(0).reason);
+        List<MatrixEvidence.PairResult> planned = MatrixEvidence.pairs(cross, Map.of("a", left, "b", right));
+        assertEquals("comparable", planned.get(0).status);
+        assertEquals("-1.000", planned.get(0).metrics.get(0).difference);
+
+        FakeSessions ignored = new FakeSessions(Path.of("."));
+        assertEquals(0, ignored.calls.get());
+    }
+
+    @Test
     void shortSpawnWindowDoesNotRequireSixLaps(@TempDir Path project) throws Exception {
         Harness harness = Harness.open(project);
         FakeSessions sessions = new FakeSessions(project);
@@ -318,11 +465,62 @@ class MatrixRunnerTest {
     }
 
     private static MatrixEvidence.Observation observation(String cell, boolean jfr, String mean) {
+        return observation(cell, jfr, mean, "abc");
+    }
+
+    private static MatrixEvidence.Observation observation(String cell, boolean jfr, String mean, String gabbroJarSha256) {
         Map<String, String> metrics = new LinkedHashMap<>();
         metrics.put("meanMspt", mean);
         return new MatrixEvidence.Observation(
                 cell, 1, "session", true, "none", "completed", "connected-idle", cell.equals("a") ? "on" : "off",
-                jfr, 2L, 5L, "abc", "def", metrics);
+                jfr, 2L, 5L, gabbroJarSha256, "def", metrics);
+    }
+
+    private static String explicitSpec(
+            Path candidate,
+            String candidateSha,
+            String candidateRevision,
+            Path control,
+            String controlSha,
+            String controlRevision) {
+        return """
+                format=1
+                warmupSeconds=2
+                measureSeconds=5
+                jfr=false
+
+                configuration on
+                serverProperties=gabbro.optimization.loaded-chunk-lookup=true
+                artifact=explicit
+                artifactPath=%s
+                artifactSha256=%s
+                artifactRevision=%s
+
+                configuration off
+                serverProperties=gabbro.optimization.loaded-chunk-lookup=true
+                artifact=explicit
+                artifactPath=%s
+                artifactSha256=%s
+                artifactRevision=%s
+
+                workload connected-idle
+                minLaps=0
+                maxLaps=0
+                maxFenceViolations=0
+                requireNoGeneration=true
+
+                cell a configuration=on workload=connected-idle
+                cell b configuration=off workload=connected-idle
+                pair idle a=a b=b
+                order a
+                order b
+                """.formatted(
+                candidate.toString().replace('\\', '/'),
+                candidateSha,
+                candidateRevision,
+                control.toString().replace('\\', '/'),
+                controlSha,
+                controlRevision);
     }
 
     private static Map<String, String> column(String table, String key, String expected) {
@@ -483,6 +681,7 @@ class MatrixRunnerTest {
         final List<String> means = new ArrayList<>();
         final List<String> modes = new ArrayList<>();
         final List<String> configurations = new ArrayList<>();
+        final List<Path> launchedJars = new ArrayList<>();
         final List<String> sessionIds = new ArrayList<>();
         final List<Boolean> associationVisibleAtRun = new ArrayList<>();
         final AtomicInteger calls = new AtomicInteger();
@@ -504,6 +703,7 @@ class MatrixRunnerTest {
             int index = calls.getAndIncrement();
             sessionIds.add(allocation.sessionId);
             configurations.add(options.serverProperties.endsWith("=true") ? "on" : "off");
+            launchedJars.add(options.gabbroJar);
             associationVisibleAtRun.add(associationContains(allocation.sessionId));
             if (checkLock != null) {
                 IllegalStateException busy = assertThrows(IllegalStateException.class, () -> BenchmarkLock.acquire(checkLock));
