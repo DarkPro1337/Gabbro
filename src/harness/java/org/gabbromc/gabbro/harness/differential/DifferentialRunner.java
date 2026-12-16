@@ -111,7 +111,8 @@ public final class DifferentialRunner {
                 }
             }
         }
-        boolean anySupported = false;
+        List<String> unsupportedByAll = new ArrayList<>();
+        List<String> soleWithoutExpectation = new ArrayList<>();
         for (String key : definition.compared) {
             Observation.Kind kind = kindOf(key);
             List<String> values = new ArrayList<>();
@@ -122,7 +123,6 @@ public final class DifferentialRunner {
                     continue;
                 }
                 supportedHere = true;
-                anySupported = true;
                 Observation observation = find(attempts, configuration.id, 1).observations.get(key);
                 if (observation == null) {
                     return new Verdict(
@@ -140,24 +140,43 @@ public final class DifferentialRunner {
                 values.add(configuration.id + "=" + value);
             }
             if (!supportedHere) {
+                unsupportedByAll.add(key);
                 continue;
             }
-            String first = null;
-            for (String value : values) {
-                String actual = value.substring(value.indexOf('=') + 1);
-                if (first == null) {
-                    first = actual;
-                } else if (!first.equals(actual)) {
-                    mismatches.add(key + " " + String.join(" ", values));
-                    break;
+            boolean expectedDeclared = definition.expected.containsKey(key);
+            if (values.size() >= 2) {
+                String first = null;
+                for (String value : values) {
+                    String actual = value.substring(value.indexOf('=') + 1);
+                    if (first == null) {
+                        first = actual;
+                    } else if (!first.equals(actual)) {
+                        mismatches.add(key + " " + String.join(" ", values));
+                        break;
+                    }
                 }
+            } else if (!expectedDeclared) {
+                soleWithoutExpectation.add(key);
             }
         }
         if (!mismatches.isEmpty()) {
             return new Verdict(Verdict.Status.SEMANTIC_MISMATCH, mismatches.get(0), mismatches, unsupported, hashes);
         }
-        if (!anySupported) {
-            return new Verdict(Verdict.Status.UNSUPPORTED, "no configuration supports the compared observations", mismatches, unsupported, hashes);
+        if (!unsupportedByAll.isEmpty()) {
+            return new Verdict(
+                    Verdict.Status.UNSUPPORTED,
+                    "no configuration supports " + unsupportedByAll.get(0),
+                    mismatches,
+                    unsupported,
+                    hashes);
+        }
+        if (!soleWithoutExpectation.isEmpty()) {
+            return new Verdict(
+                    Verdict.Status.INCOMPLETE,
+                    soleWithoutExpectation.get(0) + " has one configuration and no expected value",
+                    mismatches,
+                    unsupported,
+                    hashes);
         }
         return new Verdict(Verdict.Status.PASSED, "compared observations matched", mismatches, unsupported, hashes);
     }

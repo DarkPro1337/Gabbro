@@ -17,7 +17,7 @@ An observation is one named fact:
 | `persistence` | Whether the declared save was written |
 | `scenario` | A declared probe or coordinate outcome |
 
-Identity is an in-process result. It is not a hash code or an address. A cross-process comparison never treats two Java references as the same object. Original BTA has no Gabbro hooks, so it cannot produce identity or consistency-probe observations. A case that asks original BTA for those observations is `unsupported`. A case that only compares facts both servers can write, such as a saved block, can still pass, and the report lists the unsupported facts.
+Identity is an in-process result. It is not a hash code or an address. A cross-process comparison never treats two Java references as the same object. Original BTA has no Gabbro hooks, so that configuration cannot produce identity or consistency-probe observations. The report lists the gap. The case still passes when another configuration produces the observation and the value matches its expectation. The case is `unsupported` when every configuration lacks a compared observation, including when a different observation matched.
 
 The canonical text is the sorted observations. Its SHA-256 is stored next to that text. Exclusions are written beside the hash and are not folded into it. A comparison does not drop a gameplay difference to make two runs match.
 
@@ -25,12 +25,12 @@ The canonical text is the sorted observations. Its SHA-256 is stored next to tha
 
 | Status | Meaning |
 | --- | --- |
-| `passed` | The repeated runs agree, and the compared observations agree |
+| `passed` | The repetitions agree. Each compared observation matched an expected value or the other configurations that produce it |
 | `semantic-mismatch` | The runs repeated, then a compared observation differed |
 | `non-repeating` | Two repetitions of one configuration disagreed. This is not an optimization regression |
 | `failed` | The server or the case aborted. The detail names the log |
-| `incomplete` | The process ended without a required observation |
-| `unsupported` | No selected configuration can produce the compared observation |
+| `incomplete` | A required observation is missing, or only one configuration produced it and no expected value was declared |
+| `unsupported` | A compared observation has no configuration that can produce it |
 
 `failed`, `incomplete`, and `non-repeating` are not reported as `passed` and are not labeled `semantic-mismatch`.
 

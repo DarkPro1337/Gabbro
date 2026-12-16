@@ -194,6 +194,68 @@ class DifferentialTest {
     }
 
     @Test
+    void oneUnevaluatedObservationDoesNotPassAMatchedObservation(@TempDir Path directory) throws Exception {
+        CaseDefinition definition = CaseDefinition.create(
+                "block-and-uncovered-membership",
+                "fixture",
+                "seed",
+                List.of("compare a block and a membership fact that no configuration can produce"),
+                List.of(
+                        support("gabbro-on", Set.of(Observation.Kind.BLOCK_ID)),
+                        support("gabbro-off", Set.of(Observation.Kind.BLOCK_ID))),
+                List.of("block-id block.-9.140.48", "membership chunk.0.0"),
+                Map.of("block-id block.-9.140.48", "51"),
+                List.of(),
+                2);
+        Verdict verdict = DifferentialRunner.run(definition, (ignored, configuration, repetition) -> completed(
+                configuration, repetition, "51", "0"), directory);
+        assertEquals(Verdict.Status.UNSUPPORTED, verdict.status);
+        assertTrue(verdict.detail.contains("membership chunk.0.0"));
+        assertTrue(verdict.mismatches.isEmpty());
+        assertTrue(verdict.unsupported.contains("gabbro-on membership chunk.0.0"));
+        assertTrue(verdict.unsupported.contains("gabbro-off membership chunk.0.0"));
+        assertTrue(verdictFile(directory).contains("status=unsupported"));
+        assertFalse(verdictFile(directory).contains("status=passed"));
+    }
+
+    @Test
+    void oneConfigurationWithoutAnExpectedValueIsNotACrossComparison(@TempDir Path directory) throws Exception {
+        CaseDefinition sole = CaseDefinition.create(
+                "solo-block",
+                "fixture",
+                "seed",
+                List.of("one configuration produces a block id and no expected value is declared"),
+                List.of(support("gabbro-on", Set.of(Observation.Kind.BLOCK_ID))),
+                List.of("block-id block.-9.140.48"),
+                Map.of(),
+                List.of(),
+                2);
+        Verdict soleVerdict = DifferentialRunner.run(sole, (ignored, configuration, repetition) -> completed(
+                configuration, repetition, "51", "0"), directory.resolve("sole"));
+        assertEquals(Verdict.Status.INCOMPLETE, soleVerdict.status);
+        assertTrue(soleVerdict.detail.contains("block-id block.-9.140.48"));
+        assertTrue(soleVerdict.detail.contains("no expected value"));
+        assertFalse(verdictFile(directory.resolve("sole")).contains("compared observations matched"));
+
+        CaseDefinition pair = CaseDefinition.create(
+                "paired-block",
+                "fixture",
+                "seed",
+                List.of("two configurations produce the same block id"),
+                List.of(
+                        support("gabbro-on", Set.of(Observation.Kind.BLOCK_ID)),
+                        support("gabbro-off", Set.of(Observation.Kind.BLOCK_ID))),
+                List.of("block-id block.-9.140.48"),
+                Map.of(),
+                List.of(),
+                2);
+        Verdict pairVerdict = DifferentialRunner.run(pair, (ignored, configuration, repetition) -> completed(
+                configuration, repetition, "51", "0"), directory.resolve("pair"));
+        assertEquals(Verdict.Status.PASSED, pairVerdict.status);
+        assertEquals("compared observations matched", pairVerdict.detail);
+    }
+
+    @Test
     void coordinateAndBoundsCasesMatchTheDeclaredRules(@TempDir Path directory) {
         Verdict coordinates = DifferentialRunner.run(
                 LoadedChunkCases.coordinates(), LoadedChunkCases.coordinateSource(), directory.resolve("coordinates"));
