@@ -56,3 +56,7 @@ The large maximums are single ticks. On these smoke runs the maximum is the fina
 JDK 17 has run `smokeTest` and one five-second profile probe. Those two runs are recorded in [the connected-player profiles](benchmarks/m2.1-findings.md). The connected-player workloads have not been run on JDK 17. The idle baseline has no connected player, and no performance patch is in this tree.
 
 The 15 Java 21 class files in the pinned JAR are under `net.minecraft.datagen`, and no other class in the JAR references that package. That is not a Java 17 runtime test. Decompiled sources under `upstream/decompiled/8.0.1` are a reference. The Vineflower tree has 1,210 `net.minecraft` Java files. The JAR has 1,447 `net.minecraft` class files. Where they disagree, the JAR is authoritative.
+
+## Differential checks
+
+`differentialCheck` is separate from `smokeTest` and from the benchmark tasks. It repeats loaded-chunk cases on disposable fixture copies and writes `run/differential/<report-id>/`. The command, the case list, and the status rules are in [differential testing](differential.md). It does not record MSPT and it does not start a client.

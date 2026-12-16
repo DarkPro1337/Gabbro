@@ -42,7 +42,7 @@ The stable id is `loaded-chunk-lookup`. The startup property is `gabbro.optimiza
 
 Startup logs `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true|false`. The first transformed provider also logs `applied=true`. The harness rejects a Gabbro result whose requested flag, `enabled=` line, or `applied=true` line disagree, and it rejects a profile `workload.properties` whose `loadedChunkLookup` disagrees with the request. Flag-off Gabbro launches keep the previous JVM argument string. Flag-on Gabbro launches add `-Dgabbro.optimization.loaded-chunk-lookup=true`.
 
-`gabbro.diagnostic.loaded-chunk-consistency=true` compares `chunkMap` membership and chunk identity with the index after put, remove, and clear. Lookups do not take that path. The property also runs one disposable probe: insert, drop and tick removal, reload, and `regenerateChunk` on chunk 32,32, then `unloadAllChunks` at shutdown. `benchmark` and `profileSession` reject the property. Leave it unset for performance sessions.
+`gabbro.diagnostic.loaded-chunk-consistency=true` compares `chunkMap` membership and chunk identity with the index after put, remove, and clear. Lookups do not take that path. The property also runs one disposable probe: insert, drop and tick removal, reload, and `regenerateChunk` on chunk 32,32, then `unloadAllChunks` at shutdown. `benchmark`, `profileSession`, `clientBenchmark`, and `clientBenchmarkMatrix` reject the property. Leave it unset for performance sessions. Differential cases that read this probe, and the saved-block comparison, are in `docs/differential.md`.
 
 ## Rejected alternatives
 

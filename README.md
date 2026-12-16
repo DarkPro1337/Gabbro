@@ -55,6 +55,8 @@ The development tasks use disposable worlds under `run/`. They aren't intended f
 
 `clientBenchmark` runs one TestKit session. `clientBenchmarkMatrix` orders those sessions into explicit pairs. Setup is in [TestKit](docs/testkit.md) and [the matrix runner](docs/benchmarks/matrix.md).
 
+`differentialCheck` compares loaded-chunk behavior on disposable worlds. It is a correctness check, not a benchmark. The rules are in [differential testing](docs/differential.md).
+
 ## Documentation
 
 - [Local development](docs/development.md)
@@ -66,6 +68,7 @@ The development tasks use disposable worlds under `run/`. They aren't intended f
 - [Loaded-chunk lookup](docs/adr/0002-loaded-chunk-lookup.md)
 - [M2.2 findings](docs/benchmarks/m2.2-findings.md)
 - [Paired benchmark matrix](docs/benchmarks/matrix.md)
+- [Differential regression testing](docs/differential.md)
 
 ## License
 

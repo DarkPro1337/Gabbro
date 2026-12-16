@@ -44,7 +44,7 @@ Identifiers are short lowercase tokens. Configurations, workloads, cells, pairs,
 
 `artifact=current` is the Gabbro JAR of this process. Any other artifact reference is rejected. `ArtifactReference.resolve` is the extension point for a later comparison between two verified JARs. The runner does not check out another Git revision and does not run a build.
 
-`serverProperties=none` passes no extra `-D` flags. `gabbro.diagnostic.loaded-chunk-consistency` is rejected. Configuration identity is the configuration id. Server properties are one field on that configuration, not the identity itself.
+`serverProperties=none` passes no extra `-D` flags. `gabbro.diagnostic.loaded-chunk-consistency` is rejected. Configuration identity is the configuration id. Server properties are one field on that configuration, not the identity itself. Differential cases are not matrix cells. They are described in [differential testing](../differential.md).
 
 `jfr` is a property of the whole matrix. A profiled comparison is a separate matrix from an unprofiled one. The runner does not publish one median across those two kinds of observation.
 

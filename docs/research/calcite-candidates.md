@@ -283,7 +283,7 @@ Medium and low for the in-process integer compares. High if it grows into a worl
 
 ### Tests and workload
 
-The probe is the test. It runs in `check` only for the pure helpers (index math, Deflater bytes, cache slot). Server compares stay on the disposable harness, not on a developer world. Each optimization pair in this note records the probe result next to MSPT and does not substitute one for the other.
+The probe is the test. It runs in `check` only for the pure helpers (index math, Deflater bytes, cache slot). Server compares stay on the disposable harness, not on a developer world. Each optimization pair in this note records the probe result next to MSPT and does not substitute one for the other. The shared rules and the first loaded-chunk cases are now in `docs/differential.md`.
 
 ## Candidate 6 — chunk packet compression and serialization off the server thread
 
