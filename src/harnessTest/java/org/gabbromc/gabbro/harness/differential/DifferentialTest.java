@@ -207,7 +207,7 @@ class DifferentialTest {
         assertEquals(0, ChunkKeys.blockToChunk(15));
         assertEquals(1, ChunkKeys.blockToChunk(16));
         assertEquals(-1, ChunkKeys.blockToChunk(-16));
-        assertEquals(Integer.MIN_VALUE >> 4, ChunkKeys.blockToChunk(Integer.MIN_VALUE));
+        assertEquals(-134217728, ChunkKeys.blockToChunk(Integer.MIN_VALUE));
         assertTrue(WorldBounds.inside(-9, 140, 48, WorldBounds.OVERWORLD_HEIGHT));
         assertTrue(WorldBounds.inside(-WorldBounds.HORIZONTAL_LIMIT, 0, WorldBounds.HORIZONTAL_LIMIT, 256));
         assertTrue(WorldBounds.inside(0, 255, 0, 256));
@@ -219,6 +219,14 @@ class DifferentialTest {
         assertFalse(LoadedChunkCases.blockState().configurations.stream()
                 .anyMatch(configuration -> configuration.serverProperties.contains(LoadedChunkCases.DIAGNOSTIC_PROPERTY)));
         assertTrue(LoadedChunkCases.consistencyProbe().configurations.get(0).serverProperties.contains(LoadedChunkCases.DIAGNOSTIC_PROPERTY));
+    }
+
+    @Test
+    void anUnchangedBlockIsNotAPlacement() {
+        assertTrue(LoadedChunkCases.blockChanged(0, 0, 51, 0));
+        assertTrue(LoadedChunkCases.blockChanged(51, 1, 51, 0));
+        assertFalse(LoadedChunkCases.blockChanged(51, 0, 51, 0));
+        assertFalse(LoadedChunkCases.blockChanged(0, 0, 0, 0));
     }
 
     @Test

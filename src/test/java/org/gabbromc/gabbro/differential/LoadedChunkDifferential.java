@@ -137,6 +137,29 @@ public final class LoadedChunkDifferential {
                     "load saved world",
                     "gabbro-on repetition " + repetition + " did not save a world");
         }
+        SavedBlock before = null;
+        if (producer) {
+            try {
+                before = SavedBlock.read(
+                        fixtureWorld, LoadedChunkCases.BLOCK_X, LoadedChunkCases.BLOCK_Y, LoadedChunkCases.BLOCK_Z);
+            } catch (RuntimeException exception) {
+                return failedBlock(configuration, repetition, artifactGabbro, LoadedChunkCases.FIXTURE + " " + fixtureHash,
+                        "read fixture block", exception.getMessage());
+            }
+            if (!LoadedChunkCases.blockChanged(
+                    before.id,
+                    before.metadata,
+                    Integer.parseInt(LoadedChunkCases.BLOCK_ID),
+                    Integer.parseInt(LoadedChunkCases.BLOCK_METADATA))) {
+                return failedBlock(
+                        configuration,
+                        repetition,
+                        artifactGabbro,
+                        LoadedChunkCases.FIXTURE + " " + fixtureHash,
+                        "read fixture block",
+                        "fixture block " + before.id + " metadata " + before.metadata + " is already the placed state");
+            }
+        }
         String fixtureIdentity = producer
                 ? LoadedChunkCases.FIXTURE + " " + fixtureHash
                 : "saved-by-gabbro-on-" + repetition + " " + ServerWorkspaces.sha256(source.resolve("level.dat"));
@@ -144,6 +167,9 @@ public final class LoadedChunkDifferential {
         List<String> lines = producer ? List.of(LoadedChunkCases.SETBLOCK) : List.of();
         List<String> markers = producer ? List.of(LoadedChunkCases.SETBLOCK_MARKER) : List.of();
         String requested = original ? "unavailable" : configuration.optimization;
+        String inputs = producer
+                ? "before-id=" + before.id + " before-metadata=" + before.metadata + " " + LoadedChunkCases.SETBLOCK
+                : "load " + fixtureIdentity;
         Attempt attempt = launch(
                 configuration,
                 repetition,
@@ -155,12 +181,41 @@ public final class LoadedChunkDifferential {
                 requested,
                 lines,
                 markers,
-                producer ? LoadedChunkCases.SETBLOCK : "load " + fixtureIdentity,
+                inputs,
                 log -> blockObservations(work.resolve("baseline")));
         if (producer && attempt.execution == Attempt.Execution.COMPLETED) {
+            SavedBlock after;
+            try {
+                after = SavedBlock.read(
+                        work.resolve("baseline"), LoadedChunkCases.BLOCK_X, LoadedChunkCases.BLOCK_Y, LoadedChunkCases.BLOCK_Z);
+            } catch (RuntimeException exception) {
+                return failedBlock(configuration, repetition, artifactGabbro, fixtureIdentity, inputs, exception.getMessage());
+            }
+            if (!LoadedChunkCases.blockChanged(before.id, before.metadata, after.id, after.metadata)) {
+                return failedBlock(
+                        configuration,
+                        repetition,
+                        artifactGabbro,
+                        fixtureIdentity,
+                        inputs,
+                        "placement left block " + after.id + " metadata " + after.metadata);
+            }
             placedWorlds.put(repetition, work.resolve("baseline"));
         }
         return attempt;
+    }
+
+    private static Attempt failedBlock(
+            CaseDefinition.Configuration configuration,
+            int repetition,
+            String artifact,
+            String fixtureIdentity,
+            String inputs,
+            String detail) {
+        String message = detail == null || detail.isBlank() ? "block placement failed" : detail;
+        return Attempt.stopped(
+                Attempt.Execution.FAILED, configuration.id, repetition, artifact, fixtureIdentity,
+                configuration.optimization, inputs, message);
     }
 
     private Attempt launch(

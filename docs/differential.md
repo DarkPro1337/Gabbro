@@ -57,7 +57,9 @@ Future optimization issues add their own cases. They keep the optimization flag 
 | `loaded-chunk-consistency` | Gabbro, lookup on, existing consistency diagnostic, twice | The existing probe: insert, remove, reload, regenerate, clear, and the in-process identity result |
 | `loaded-chunk-block-state` | Gabbro lookup on, the same world restarted with lookup on, that world loaded with lookup off, and original BTA loading that world. Each twice | Block id 51 and metadata 0 at `(-9, 140, 48)` after `setblock -9 140 48 minecraft:block/planks_oak_painted[0]` |
 
-The block is the historical marked block. The check places it on a disposable copy. It does not modify the M2.2 evidence.
+The coordinate and bounds cases compare portable rules with literals taken from the pinned server bytecode. `ChunkPos(TilePosc)` arithmetic-shifts the block column by 4. `TilePos.inBounds` accepts x and z in `[-32000000, 32000000]` and y in `[0, World.getHeightBlocks())`, and `getHeightBlocks` is 256. Two repetitions show that each rule is stable. They do not call those upstream methods, and they do not exercise a transformed server.
+
+The block is the historical marked block. The check places it on a disposable copy of the published fixture. It reads that block before `setblock` and fails when the fixture already has id 51 and metadata 0. It fails again when the saved block still matches the fixture block. The command success line is not the state change. Each repetition copies the fixture independently. The restart, lookup-off, and original BTA configurations copy the world that same repetition saved. The check does not modify the M2.2 evidence or the published fixture.
 
 The consistency case does not reimplement the probe. It reads `GABBRO_CHUNK_CONSISTENCY`. `same-reference` means the index returned the map's chunk during the probe's mutations. `different-reference` means `regenerateChunk` replaced that object. Original BTA is not launched for this case.
 

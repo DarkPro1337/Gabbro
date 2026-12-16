@@ -32,6 +32,15 @@ public final class LoadedChunkCases {
             "GABBRO_CHUNK_CONSISTENCY insert=true remove=true reload=true regenerate=true";
     public static final String PROBE_CLEAR = "GABBRO_CHUNK_CONSISTENCY clear=true";
 
+    /**
+     * A placement counts as a change only when the saved id or metadata differs.
+     * The {@code setblock} success line is not this check: the command sends it after
+     * {@code setBlockWithNotify} without reading that call's result.
+     */
+    public static boolean blockChanged(int beforeId, int beforeMetadata, int afterId, int afterMetadata) {
+        return beforeId != afterId || beforeMetadata != afterMetadata;
+    }
+
     private static final String BLOCK_KEY = "block.-9.140.48";
 
     private LoadedChunkCases() {
@@ -165,8 +174,9 @@ public final class LoadedChunkCases {
                 FIXTURE,
                 SEED,
                 List.of(
-                        "Copy the prepared fixture. Place painted oak planks with the console setblock command.",
-                        "Stop, which saves. Read block id and metadata from the saved chunk through the server JAR's chunk reader.",
+                        "Copy the prepared fixture. Read the block first and fail when it is already the placed id and metadata.",
+                        "Place painted oak planks with the console setblock command. The success line does not prove the block changed.",
+                        "Stop, which saves. Read block id and metadata from the saved chunk. Fail when they still match the fixture block.",
                         "Load that saved world again with lookup enabled, with lookup disabled, and with original BTA.",
                         "Compare the block. Do not compare object identity across those processes."),
                 List.of(
