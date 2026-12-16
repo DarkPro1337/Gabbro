@@ -347,7 +347,11 @@ public final class ClientBenchmark {
         check.profileProblem = profileProblem;
         check.startupRecording = startupRecording;
         check.generated = (generation.present && generation.generatedAfterReady > 0) || regions.created > 0;
-        check.optimizationProblem = optimization.problem;
+        String sectionProblem = org.gabbromc.gabbro.testkit.SectionBlockReadEvidence.problem(
+                serverText, options.serverProperties);
+        check.optimizationProblem = optimization.problem == null || optimization.problem.isBlank()
+                ? sectionProblem
+                : optimization.problem;
         check.requestedLoadedChunkLookup = org.gabbromc.gabbro.testkit.OptimizationEvidence.requested(
                 options.serverProperties);
         check.serverLogPresent = Files.isRegularFile(serverLog) && !serverText.isBlank();

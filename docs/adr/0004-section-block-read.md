@@ -85,11 +85,27 @@ IRETURN
 
 That body has no `NEW`, `valueOf`, or `CallbackInfo`.
 
+## Dispatch
+
+`ChunkSection` is public and not final. `getBlockId(ChunkSectionTilePosc)` is public and not final. `blocks` is a public `short[]`. The pinned server JAR has no subclass of `ChunkSection`. `ChunkSection$1` is an empty inner class, not a section implementation.
+
+The original `Chunk.getBlockId` uses `invokevirtual` for `ChunkSection.getBlockId`. The overwrite does not. It reads `blocks` with `getfield` and repeats that method's null check, index, `saload`, and `16383` mask. The section position's `inBounds` is true for every `ChunkSectionTilePos` produced from an in-bounds chunk position, because `remainderUnsigned(n, 16)` is `n & 15`. The original calls `x()`, `y()`, and `z()` once on the chunk position, inside the constructor, and later calls the same names on the new section position. Those later calls read the stored fields. The replacement calls `x()`, `y()`, and `z()` once on the chunk position, after `getSection`, and does not call them again.
+
+`Chunk.getBlockId` is not final. `EmptyChunk.getBlockId` returns 0. `DisplayChunk.getBlockId` returns `displayBlockId` at one static position and 0 otherwise. `@Overwrite` replaces the method on `Chunk`. A call on `EmptyChunk` or `DisplayChunk` still enters those overrides. The pinned JAR has no other `Chunk` subclass that overrides this method.
+
+A mixin that injects into `ChunkSection.getBlockId`, or that redirects the `invokevirtual` inside `Chunk.getBlockId`, does not see this path while the flag is on. A mixin that injects into `Chunk.getBlockId` can conflict with the overwrite. That is a compatibility limitation of the overwrite. It is not a difference among the section implementations in the pinned JAR.
+
+## Random ticks
+
+`updateBlocksAndPlayCaveSounds` is unchanged. Its bytecode still steps the LCG with `1013904223`, calls `getBlockID(int, int, int)` for the cave-sound sample, and calls `getBlockId(ChunkTilePosc)` for the block-tick sample. The unit test replays that LCG and the block-tick coordinates against the untransformed method and `SectionBlockRead`.
+
+A direct call of `updateBlocksAndPlayCaveSounds` is not a small test. The method clears `positionsToUpdate`, walks `players`, steps `caveSoundCounter`, reads `RANDOM_TICK_SPEED`, and only then samples blocks. The cave-sound branch also calls light lookups and `getClosestPlayer`. Building a world, a player, and those rules would be a simulation. The remaining coverage limit is that no test invokes the world method itself.
+
 ## Consequences
 
 - Flag off leaves `Chunk.getBlockId(ChunkTilePosc)` as the allocating method in the pinned JAR.
 - Flag on replaces that method. Another mixin that injects into the same method can conflict. A BTA port must re-check the pinned shape before the overwrite applies.
 - `getBlockID(int, int, int)`, `setBlock*`, and `updateBlocksAndPlayCaveSounds` stay upstream.
 - Null section, null `blocks`, the 14-bit mask, section index, and exception class stay the same. The unit tests compare `SectionBlockRead` with the untransformed server method. The differential compares the live method with the flag off and on.
-- The random-tick check replays the pinned LCG and coordinate formula against both readers. It does not call `updateBlocksAndPlayCaveSounds` and does not run a world tick.
+- The random-tick check replays the pinned LCG and coordinate formula against both readers. It does not call `updateBlocksAndPlayCaveSounds`. That method also walks players, cave sounds, light, and game rules, so a direct call is not a small test.
 - No performance claim. The flag stays off by default.

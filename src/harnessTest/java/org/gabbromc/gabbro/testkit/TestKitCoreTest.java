@@ -305,6 +305,30 @@ class TestKitCoreTest {
         assertFalse(OptimizationEvidence.read(enabled, "true", "loadedChunkLookup=false\n").ok());
     }
 
+    @Test
+    void sectionBlockReadRequestMustMatchTheStartupLine() {
+        assertEquals("absent", SectionBlockReadEvidence.requested(""));
+        assertEquals("true", SectionBlockReadEvidence.requested(
+                "gabbro.optimization.loaded-chunk-lookup=true,gabbro.optimization.section-block-read=true"));
+        assertEquals("", SectionBlockReadEvidence.problem("server ready", "gabbro.optimization.loaded-chunk-lookup=true"));
+        String requested = "gabbro.optimization.section-block-read=true";
+        String enabled = """
+                GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                GABBRO_OPTIMIZATION id=section-block-read enabled=true
+                GABBRO_OPTIMIZATION id=section-block-read applied=true
+                Done (10ns)!
+                """;
+        assertEquals("", SectionBlockReadEvidence.problem(enabled, requested));
+        assertFalse(SectionBlockReadEvidence.problem(enabled, "gabbro.optimization.section-block-read=false").isEmpty());
+        String disabled = """
+                GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
+                GABBRO_OPTIMIZATION id=section-block-read enabled=false
+                Done (10ns)!
+                """;
+        assertEquals("", SectionBlockReadEvidence.problem(disabled, "gabbro.optimization.section-block-read=false"));
+        assertFalse(SectionBlockReadEvidence.problem(disabled, requested).isEmpty());
+    }
+
     private static RouteJudge idleRoute() {
         return new RouteJudge(List.of(new Waypoint(-9, 48)), FENCE, 0, false);
     }
