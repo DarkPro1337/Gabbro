@@ -35,6 +35,10 @@ public final class GabbroServer implements DedicatedServerModInitializer {
                 "GABBRO_OPTIMIZATION id={} enabled={}",
                 LoadedChunkLookupFlag.ID,
                 LoadedChunkLookupFlag.enabled());
+        LOGGER.info(
+                "GABBRO_OPTIMIZATION id={} enabled={}",
+                SectionBlockReadFlag.ID,
+                SectionBlockReadFlag.enabled());
     }
 
     public static boolean onServerThread() {

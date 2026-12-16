@@ -9,6 +9,7 @@ import org.gabbromc.gabbro.GabbroBenchmark;
 import org.gabbromc.gabbro.GabbroServer;
 import org.gabbromc.gabbro.TickStats;
 import org.gabbromc.gabbro.chunk.LoadedChunkConsistency;
+import org.gabbromc.gabbro.chunk.SectionBlockReadProbe;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -96,7 +97,9 @@ abstract class MinecraftServerMixin {
             allow = 1,
             remap = false)
     private void gabbro$afterWorldInit(CallbackInfo callback) {
-        LoadedChunkConsistency.afterWorlds((MinecraftServer) (Object) this);
+        MinecraftServer server = (MinecraftServer) (Object) this;
+        LoadedChunkConsistency.afterWorlds(server);
+        SectionBlockReadProbe.afterWorlds(server);
     }
 
     private static final class CommandTexts extends AbstractList<String> {

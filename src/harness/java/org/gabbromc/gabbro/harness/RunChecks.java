@@ -62,6 +62,7 @@ public final class RunChecks {
             throw new IllegalStateException("Missing " + initialized + " before the server became ready");
         }
         requireLoadedChunkLookup(log, initializedAt, doneAt, requestedLoadedChunkLookup);
+        requireSectionBlockRead(log, initializedAt, doneAt);
         if (!log.contains("- gabbro " + modVersion)) {
             throw new IllegalStateException("Fabric did not load gabbro " + modVersion);
         }
@@ -149,6 +150,30 @@ public final class RunChecks {
             return "false";
         }
         throw new IllegalStateException("Loaded-chunk lookup flag state is not true or false");
+    }
+
+    public static void requireSectionBlockRead(String log, int initializedAt, int doneAt) {
+        String marker = "GABBRO_OPTIMIZATION id=section-block-read enabled=";
+        int at = log.indexOf(marker);
+        if (at < initializedAt || at < 0 || doneAt < 0 || at > doneAt) {
+            throw new IllegalStateException("Missing section-block-read flag state before the server became ready");
+        }
+        boolean enabled;
+        if (log.startsWith("true", at + marker.length())) {
+            enabled = true;
+        } else if (log.startsWith("false", at + marker.length())) {
+            enabled = false;
+        } else {
+            throw new IllegalStateException("section-block-read flag state is not true or false");
+        }
+        int applied = log.indexOf("GABBRO_OPTIMIZATION id=section-block-read applied=true");
+        boolean appliedBeforeReady = applied >= initializedAt && applied <= doneAt;
+        if (enabled && !appliedBeforeReady) {
+            throw new IllegalStateException("section-block-read was enabled but its transformation was not applied");
+        }
+        if (!enabled && applied >= 0) {
+            throw new IllegalStateException("section-block-read was disabled but its transformation was applied");
+        }
     }
 
     public static void requireWorkloadFlags(Path root, String requested) {

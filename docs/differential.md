@@ -63,6 +63,14 @@ The block is the historical marked block. The check places it on a disposable co
 
 The consistency case does not reimplement the probe. It reads `GABBRO_CHUNK_CONSISTENCY`. `same-reference` means the index returned the map's chunk during the probe's mutations. `different-reference` means `regenerateChunk` replaced that object. Original BTA is not launched for this case.
 
+## Section block reads
+
+| Case | Configurations | What is compared |
+| --- | --- | --- |
+| `section-block-read` | Gabbro, section read off, then Gabbro, section read on. Each twice. Loaded-chunk lookup stays off | Block ids from `Chunk.getBlockId(ChunkTilePos)` on the spawn chunk, one `getBlockID` delegate, and the spawn chunk coordinates |
+
+The positions are chunk-local. `ChunkTilePos(int, int, int)` normalizes x and z and stores y unchanged. y outside `[0, 256)` is expected to be 0. The other ids have no fixture expectation; the two flags must agree, and the two repetitions of one flag must agree. The diagnostic property `gabbro.diagnostic.section-block-read` logs those reads. `benchmark`, `profileSession`, `clientBenchmark`, and `clientBenchmarkMatrix` reject it. The case does not place blocks and does not run `updateBlocksAndPlayCaveSounds`. The fixed random-tick sample check is a unit test against the untransformed `getBlockId` and `SectionBlockRead`.
+
 The block reader uses the server JAR's region file, NBT reader, and chunk reader for id and metadata only. These fields are excluded, and why:
 
 | Field | Why it is excluded |

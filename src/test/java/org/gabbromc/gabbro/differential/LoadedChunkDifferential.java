@@ -19,6 +19,8 @@ import org.gabbromc.gabbro.harness.differential.DifferentialRunner;
 import org.gabbromc.gabbro.harness.differential.LoadedChunkCases;
 import org.gabbromc.gabbro.harness.differential.Observation;
 import org.gabbromc.gabbro.harness.differential.ObservationSet;
+import org.gabbromc.gabbro.SectionBlockReadPoints;
+import org.gabbromc.gabbro.harness.differential.SectionBlockReadCases;
 import org.gabbromc.gabbro.harness.differential.Verdict;
 
 /**
@@ -92,10 +94,14 @@ public final class LoadedChunkDifferential {
         Verdict block = DifferentialRunner.run(
                 LoadedChunkCases.blockState(), live::block, report.resolve("loaded-chunk-block-state"));
         print(block);
+        Verdict section = DifferentialRunner.run(
+                SectionBlockReadCases.reads(), live::section, report.resolve("section-block-read"));
+        print(section);
         return coordinates.status == Verdict.Status.PASSED
                 && bounds.status == Verdict.Status.PASSED
                 && probe.status == Verdict.Status.PASSED
                 && block.status == Verdict.Status.PASSED
+                && section.status == Verdict.Status.PASSED
                 ? 0
                 : 1;
     }
@@ -120,6 +126,93 @@ public final class LoadedChunkDifferential {
                     }
                     return ObservationSet.of(LoadedChunkCases.probeObservations());
                 });
+    }
+
+    private Attempt section(CaseDefinition definition, CaseDefinition.Configuration configuration, int repetition) {
+        Path work = reportRoot.resolve("servers/section-" + configuration.id + "-" + repetition);
+        String fixtureIdentity = LoadedChunkCases.FIXTURE + " " + fixtureHash;
+        String inputs = "section block read on a fixture copy";
+        try {
+            prepare(work, fixtureWorld, true);
+            ServerSessions.Result result = ServerSessions.run(
+                    work,
+                    command(true, configuration.serverProperties),
+                    List.of(),
+                    List.of("GABBRO_SECTION_BLOCK_READ key=" + SectionBlockReadPoints.SPAWN_CHUNK_KEY));
+            if (result.exitCode != 0) {
+                return stop(Attempt.Execution.FAILED, configuration, repetition, artifactGabbro, fixtureIdentity, inputs,
+                        "exit " + result.exitCode + " log " + result.logFile);
+            }
+            if (!result.logText.contains("Done (") || !result.logText.contains("Saving chunks")) {
+                return stop(Attempt.Execution.INCOMPLETE, configuration, repetition, artifactGabbro, fixtureIdentity, inputs,
+                        "server finished without a ready save log " + result.logFile);
+            }
+            if (!"false".equals(RunChecks.effectiveLoadedChunkLookup(result.logText))) {
+                return stop(Attempt.Execution.FAILED, configuration, repetition, artifactGabbro, fixtureIdentity, inputs,
+                        "loaded-chunk lookup was not left off");
+            }
+            ObservationSet observations = sectionObservations(result.logText, configuration.optimization);
+            if (observations == null) {
+                return stop(Attempt.Execution.INCOMPLETE, configuration, repetition, artifactGabbro, fixtureIdentity, inputs,
+                        "section block read log is missing at " + result.logFile);
+            }
+            return Attempt.completed(
+                    configuration.id,
+                    repetition,
+                    observations,
+                    artifactGabbro,
+                    fixtureIdentity,
+                    configuration.optimization,
+                    configuration.optimization,
+                    inputs);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return stop(Attempt.Execution.FAILED, configuration, repetition, artifactGabbro, fixtureIdentity, inputs, "interrupted");
+        } catch (RuntimeException exception) {
+            String message = exception.getMessage() == null ? exception.toString() : exception.getMessage();
+            return stop(Attempt.Execution.FAILED, configuration, repetition, artifactGabbro, fixtureIdentity, inputs, message);
+        }
+    }
+
+    private static ObservationSet sectionObservations(String log, String requested) {
+        String marker = "GABBRO_OPTIMIZATION id=section-block-read enabled=";
+        int at = log.indexOf(marker);
+        if (at < 0 || !log.startsWith(requested, at + marker.length())) {
+            throw new IllegalStateException("section-block-read flag was not " + requested);
+        }
+        boolean enabled = "true".equals(requested);
+        boolean applied = log.contains("GABBRO_OPTIMIZATION id=section-block-read applied=true");
+        if (enabled != applied) {
+            throw new IllegalStateException("section-block-read applied=" + applied + " does not match enabled=" + requested);
+        }
+        if (enabled) {
+            int bytecode = log.indexOf("GABBRO_SECTION_BLOCK_READ bytecode=");
+            if (bytecode < 0) {
+                throw new IllegalStateException("transformed getBlockId bytecode was not logged");
+            }
+            int end = log.indexOf('\n', bytecode);
+            String shape = end < 0 ? log.substring(bytecode) : log.substring(bytecode, end);
+            if (shape.contains("NEW ") || shape.contains("CallbackInfo") || shape.contains("valueOf")) {
+                throw new IllegalStateException("transformed getBlockId still allocates: " + shape);
+            }
+        }
+        java.util.Map<String, String> values = new java.util.LinkedHashMap<>();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("GABBRO_SECTION_BLOCK_READ key=(\\S+) id=(\\S+)")
+                .matcher(log);
+        while (matcher.find()) {
+            values.put(matcher.group(1), matcher.group(2));
+        }
+        java.util.List<Observation> observations = new java.util.ArrayList<>();
+        for (String compared : SectionBlockReadPoints.compared()) {
+            String key = compared.substring("scenario ".length());
+            String value = values.get(key);
+            if (value == null) {
+                return null;
+            }
+            observations.add(Observation.of(Observation.Kind.SCENARIO, Observation.Scope.CROSS_PROCESS, key, value));
+        }
+        return ObservationSet.of(observations);
     }
 
     private Attempt block(CaseDefinition definition, CaseDefinition.Configuration configuration, int repetition) {

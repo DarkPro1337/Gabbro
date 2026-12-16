@@ -9,7 +9,8 @@
     "MinecraftServerMixin",
     "ChunkGeneratorMixin",
     "ChunkProviderServerMixin",
-    "WorldChunkLookupMixin"
+    "WorldChunkLookupMixin",
+    "ChunkSectionBlockReadMixin"
   ],
   "injectors": {
     "defaultRequire": 1

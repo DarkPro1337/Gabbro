@@ -9,6 +9,7 @@ import java.util.List;
  */
 public final class ServerProperties {
     public static final String REJECTED = "gabbro.diagnostic.loaded-chunk-consistency";
+    public static final String REJECTED_SECTION_READ = "gabbro.diagnostic.section-block-read";
 
     private ServerProperties() {
     }
@@ -33,8 +34,8 @@ public final class ServerProperties {
             if (!name.matches("[A-Za-z][A-Za-z0-9._-]{0,79}") || !value.matches("[A-Za-z0-9._-]{1,80}")) {
                 throw new IllegalArgumentException("server property is not a plain token: " + name);
             }
-            if (name.equals(REJECTED)) {
-                throw new IllegalArgumentException(REJECTED + " is not a benchmark property");
+            if (name.equals(REJECTED) || name.equals(REJECTED_SECTION_READ)) {
+                throw new IllegalArgumentException(name + " is not a benchmark property");
             }
             arguments.add("-D" + name + "=" + value);
         }

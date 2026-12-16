@@ -77,12 +77,15 @@ class RunChecksTest {
     @Test
     void loadedChunkLookupMustMatchWhetherTheProviderWasTransformed() {
         String enabled = gabbroLog()
-                .replace("enabled=false", "enabled=true")
+                .replace("GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false",
+                        "GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true")
                 .replace("Preparing level \"baseline\"",
                         "GABBRO_OPTIMIZATION id=loaded-chunk-lookup applied=true\nPreparing level \"baseline\"");
         RunChecks.requireGabbroRun("0", enabled, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "true");
 
-        String enabledWithoutApply = gabbroLog().replace("enabled=false", "enabled=true");
+        String enabledWithoutApply = gabbroLog().replace(
+                "GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false",
+                "GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=true");
         assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
                 "0", enabledWithoutApply, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "true"));
 
@@ -204,6 +207,7 @@ class RunChecksTest {
                 Compatibility level set to JAVA_17
                 GABBRO_INITIALIZED version=0.0.1-SNAPSHOT bta=8.0.1
                 GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false
+                GABBRO_OPTIMIZATION id=section-block-read enabled=false
                 GABBRO_CHUNK_GENERATION phase=ready count=4
                 Preparing level "baseline"
                 Starting Minecraft server on 127.0.0.1:35572

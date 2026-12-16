@@ -186,6 +186,7 @@ class TestKitCoreTest {
     void serverPropertiesAndGenerationStayStrict() {
         assertEquals(List.of("-Dgabbro.example=on"), ServerProperties.jvmArguments("gabbro.example=on"));
         assertThrows(IllegalArgumentException.class, () -> ServerProperties.jvmArguments("gabbro.diagnostic.loaded-chunk-consistency=true"));
+        assertThrows(IllegalArgumentException.class, () -> ServerProperties.jvmArguments("gabbro.diagnostic.section-block-read=true"));
         assertThrows(IllegalArgumentException.class, () -> ServerProperties.jvmArguments("bad,"));
         GenerationEvidence.Result missing = GenerationEvidence.read("server ready");
         assertFalse(missing.present);

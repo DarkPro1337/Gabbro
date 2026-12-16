@@ -10,7 +10,7 @@ I'm currently working on server performance. Gabbro uses Babric and Mixin to pat
 
 Gabbro targets BTA 8.0.1 and is still in development. There are no releases yet.
 
-The initial server integration and profiling tools are in place. I've tested the server with an unmodified BTA client, including saving and reopening the world. Loaded-chunk lookup is implemented and off by default. A TestKit measurement for the tested workloads is in the [M2.2 findings](docs/benchmarks/m2.2-findings.md). It is not a general performance claim.
+The initial server integration and profiling tools are in place. I've tested the server with an unmodified BTA client, including saving and reopening the world. Loaded-chunk lookup is implemented and off by default. A TestKit measurement for the tested workloads is in the [M2.2 findings](docs/benchmarks/m2.2-findings.md). It is not a general performance claim. Section block reads can skip the intermediate section position. That flag is also off by default, and it does not yet have a performance measurement.
 
 There's no plugin API yet.
 
@@ -66,6 +66,7 @@ The development tasks use disposable worlds under `run/`. They aren't intended f
 - [Idle server baseline](docs/benchmarks/m2.0-findings.md)
 - [Connected-player profiling](docs/benchmarks/m2.1-findings.md)
 - [Loaded-chunk lookup](docs/adr/0002-loaded-chunk-lookup.md)
+- [Section block reads](docs/adr/0004-section-block-read.md)
 - [M2.2 findings](docs/benchmarks/m2.2-findings.md)
 - [Paired benchmark matrix](docs/benchmarks/matrix.md)
 - [Differential regression testing](docs/differential.md)
