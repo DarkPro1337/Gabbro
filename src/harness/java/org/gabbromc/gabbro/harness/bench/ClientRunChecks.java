@@ -88,6 +88,9 @@ final class ClientRunChecks {
         if (input.configProblem != null && !input.configProblem.isBlank()) {
             return "client-config";
         }
+        if (input.headlessProblem != null && !input.headlessProblem.isBlank()) {
+            return token(input.headlessProblem);
+        }
         return "";
     }
 
@@ -146,5 +149,6 @@ final class ClientRunChecks {
         boolean clientLogPresent;
         String configProblem = "";
         String requestedLoadedChunkLookup = "false";
+        String headlessProblem = "";
     }
 }

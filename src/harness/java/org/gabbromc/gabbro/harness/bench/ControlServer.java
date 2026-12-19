@@ -65,8 +65,29 @@ final class ControlServer implements AutoCloseable {
     }
 
     void acceptHello(String token, long timeoutMillis) throws IOException {
-        server.setSoTimeout(bounded(timeoutMillis));
-        Socket accepted = server.accept();
+        acceptHello(token, timeoutMillis, () -> "");
+    }
+
+    void acceptHello(String token, long timeoutMillis, java.util.function.Supplier<String> abortReason)
+            throws IOException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        Socket accepted = null;
+        while (accepted == null) {
+            String abort = abortReason == null ? "" : abortReason.get();
+            if (abort != null && !abort.isBlank()) {
+                throw new IllegalStateException(abort);
+            }
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (remaining <= 0L) {
+                throw new java.net.SocketTimeoutException("client hello timed out");
+            }
+            server.setSoTimeout(bounded(Math.min(500L, remaining)));
+            try {
+                accepted = server.accept();
+            } catch (java.net.SocketTimeoutException ignored) {
+                // Recheck the client process and crash markers before waiting again.
+            }
+        }
         InetAddress remote = accepted.getInetAddress();
         if (remote == null || !remote.isLoopbackAddress()) {
             accepted.close();

@@ -65,6 +65,7 @@ final class MatrixEvidence {
                     spec.measureSeconds,
                     "",
                     "",
+                    "",
                     metrics);
         }
         String statusText = text(sessionDir.resolve("status.txt")).trim();
@@ -106,6 +107,8 @@ final class MatrixEvidence {
         checkLifecycle(result, statusText, problems);
         checkOptimization(result, cell, spec, problems);
         checkProfile(work, cell.workload, spec.jfr, problems);
+        checkPreparation(work, progress, cell.workload, problems);
+        checkHeadless(work, spec, identity, problems);
         checkWorkload(spec.workloads.get(cell.workload), progress, row, metrics, problems);
         boolean accepted = problems.isEmpty() && "completed".equals(statusText);
         String reason = accepted ? "none" : (problems.isEmpty() ? "rejected" : problems.get(0));
@@ -123,6 +126,7 @@ final class MatrixEvidence {
                 spec.measureSeconds,
                 manifest.getOrDefault("gabbroJarSha256", ""),
                 manifest.getOrDefault("fixtureLevelDatSha256", ""),
+                manifest.getOrDefault("backend", ""),
                 metrics);
     }
 
@@ -320,6 +324,19 @@ final class MatrixEvidence {
         compare(problems, "manifest-warmup", manifest.get("warmupSeconds"), Long.toString(spec.warmupSeconds));
         compare(problems, "manifest-measure", manifest.get("measureSeconds"), Long.toString(spec.measureSeconds));
         compare(problems, "manifest-jfr", manifest.get("jfr"), Boolean.toString(spec.jfr));
+        compare(problems, "manifest-backend", manifest.get("backend"), identity.value("backend"));
+        compare(problems, "manifest-window-width", manifest.get("windowWidth"), identity.value("windowWidth"));
+        compare(problems, "manifest-window-height", manifest.get("windowHeight"), identity.value("windowHeight"));
+        compare(problems, "manifest-fps", manifest.get("fpsLimit"), identity.value("fpsLimit"));
+        if ("headless".equals(identity.value("backend"))) {
+            requireField(problems, "manifest-minecraft", manifest.get("minecraftJarSha256"));
+            requireField(problems, "manifest-game-jar", manifest.get("gameJarSha256"));
+            compare(problems, "manifest-minecraft", manifest.get("minecraftJarSha256"), identity.value("minecraftJarSha256"));
+            compare(problems, "manifest-game-jar", manifest.get("gameJarSha256"), identity.value("gameJarSha256"));
+        }
+        if ("true".equals(manifest.get("diagnosticClientJfr")) || "false".equals(manifest.get("benchmarkEvidence"))) {
+            problems.add("diagnostic-client-jfr");
+        }
         String properties = spec.configurations.get(cell.configurationId).serverProperties;
         String expectedProperties = properties.isEmpty() ? "none" : properties;
         compare(problems, "manifest-properties", manifest.get("serverProperties"), expectedProperties);
@@ -342,6 +359,48 @@ final class MatrixEvidence {
         compare(problems, "manifest-babric", manifest.get("babricZipSha256"), identity.value("babricZipSha256"));
         compare(problems, "manifest-revision", manifest.get("gitRevision"), identity.value("gitRevision"));
         compare(problems, "manifest-dirty", manifest.get("gitDirty"), identity.value("gitDirty"));
+    }
+
+    private static void checkPreparation(Path work, String progress, String workload, List<String> problems) {
+        String progressProblem = org.gabbromc.gabbro.testkit.PreparationEvidence.problem(progress, workload);
+        if (!progressProblem.isEmpty()) {
+            problems.add(progressProblem);
+        }
+        String propertiesProblem = org.gabbromc.gabbro.testkit.PreparationEvidence.propertiesProblem(
+                text(work.resolve("preparation.properties")));
+        if (!propertiesProblem.isEmpty()) {
+            problems.add(propertiesProblem);
+        }
+    }
+
+    private static void checkHeadless(
+            Path work,
+            MatrixSpecification spec,
+            ExecutionIdentity identity,
+            List<String> problems) {
+        if (!"headless".equals(identity.value("backend")) && !"headless".equals(spec.backend)) {
+            return;
+        }
+        String maps = text(work.resolve("client-native-maps.txt"));
+        if (maps.isBlank()) {
+            problems.add("headless-native");
+            return;
+        }
+        String nativeProblem = HeadlessNativeMaps.evidenceProblem(maps);
+        if (!nativeProblem.isEmpty()) {
+            problems.add(nativeProblem);
+        }
+        String logs = text(work.resolve("client").resolve("logs").resolve("latest.log"))
+                + "\n"
+                + text(work.resolve("client-stdout.log"))
+                + "\n"
+                + text(work.resolve("client-stderr.log"));
+        if (!logs.contains("GABBRO_TESTKIT_HEADLESS_WINDOW class=org.gabbromc.gabbro.testkit.client.headless.HeadlessGameWindow")) {
+            problems.add("headless-window");
+        }
+        if (logs.contains("Initializing GLFW...")) {
+            problems.add("headless-window");
+        }
     }
 
     private static void checkLifecycle(Map<String, String> result, String status, List<String> problems) {
@@ -673,6 +732,12 @@ final class MatrixEvidence {
         }
     }
 
+    private static void requireField(List<String> problems, String name, String actual) {
+        if (actual == null || actual.isBlank() || "unavailable".equals(actual) || "none".equals(actual)) {
+            problems.add(name);
+        }
+    }
+
     private static void agree(List<String> problems, String name, String left, String right) {
         if (left == null || right == null || !left.equals(right)) {
             problems.add("inconsistent-" + name);
@@ -783,6 +848,9 @@ final class MatrixEvidence {
     private static String incompatible(MatrixSpecification spec, Observation a, Observation b) {
         if (a.jfr != b.jfr) {
             return "profiled-and-unprofiled";
+        }
+        if (!a.backend.equals(b.backend) || a.backend.isBlank()) {
+            return "backend";
         }
         if (!a.workload.equals(b.workload)) {
             return "workload";
@@ -895,6 +963,7 @@ final class MatrixEvidence {
         final long measureSeconds;
         final String gabbroJarSha256;
         final String fixtureHash;
+        final String backend;
         final Map<String, String> metrics;
 
         Observation(
@@ -911,6 +980,7 @@ final class MatrixEvidence {
                 long measureSeconds,
                 String gabbroJarSha256,
                 String fixtureHash,
+                String backend,
                 Map<String, String> metrics) {
             this.cellId = cellId;
             this.attempt = attempt;
@@ -925,6 +995,7 @@ final class MatrixEvidence {
             this.measureSeconds = measureSeconds;
             this.gabbroJarSha256 = gabbroJarSha256 == null ? "" : gabbroJarSha256;
             this.fixtureHash = fixtureHash == null ? "" : fixtureHash;
+            this.backend = backend == null ? "" : backend;
             this.metrics = Map.copyOf(metrics);
         }
 
