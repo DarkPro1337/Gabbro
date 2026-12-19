@@ -126,6 +126,7 @@ final class HeadlessClientLaunch {
             String token,
             int controlPort,
             Path clientJfr) throws IOException {
+        HeadlessNativeMaps.requireSupportedPlatform();
         Path gameDir = gameDir(workDir);
         Path stdout = workDir.resolve("client-stdout.log");
         Path stderr = workDir.resolve("client-stderr.log");
@@ -198,18 +199,6 @@ final class HeadlessClientLaunch {
                 """;
     }
 
-    private static String classpath(HeadlessLibraries.Resolved libraries, Path clientJar) {
-        StringBuilder text = new StringBuilder();
-        for (Path entry : libraries.classpath) {
-            if (text.length() > 0) {
-                text.append(java.io.File.pathSeparator);
-            }
-            text.append(entry.toAbsolutePath());
-        }
-        text.append(java.io.File.pathSeparator).append(clientJar.toAbsolutePath());
-        return text.toString();
-    }
-
     private static String offlineUuid() {
         return UUID.nameUUIDFromBytes("OfflinePlayer:GabbroTestKit".getBytes(StandardCharsets.UTF_8))
                 .toString()
@@ -247,7 +236,7 @@ final class HeadlessClientLaunch {
 
     static String mappedLibraries(long pid) {
         HeadlessNativeMaps.Snapshot snapshot = HeadlessNativeMaps.capture(pid);
-        if (snapshot.sonames.isEmpty()) {
+        if (!snapshot.inspectionOk || snapshot.sonames.isEmpty()) {
             return "";
         }
         return String.join(",", snapshot.sonames);
@@ -283,24 +272,18 @@ final class HeadlessClientLaunch {
         if (logs.contains("Initializing GLFW...")) {
             return "headless-window";
         }
-        String maps = read(workDir.resolve("client-native-maps.txt"));
-        if (maps.isBlank()) {
-            return "headless-native";
-        }
-        for (String phase : HeadlessNativeMaps.phases()) {
-            if (!maps.contains("phase=" + phase)) {
-                return "headless-native";
+        return HeadlessNativeMaps.evidenceProblem(read(workDir.resolve("client-native-maps.txt")));
+    }
+
+    static String classpath(HeadlessLibraries.Resolved libraries, Path clientJar) {
+        StringBuilder text = new StringBuilder();
+        for (Path entry : libraries.classpath) {
+            if (text.length() > 0) {
+                text.append(java.io.File.pathSeparator);
             }
+            text.append(entry.toAbsolutePath());
         }
-        if (maps.contains("displaySockets=") && !maps.contains("displaySockets=none")) {
-            return "headless-native";
-        }
-        if (maps.contains("displayEnvironment=") && !maps.contains("displayEnvironment=none")) {
-            return "headless-native";
-        }
-        if (maps.contains("softwareRasterizer=true")) {
-            return "headless-native";
-        }
-        return "";
+        text.append(java.io.File.pathSeparator).append(clientJar.toAbsolutePath());
+        return text.toString();
     }
 }

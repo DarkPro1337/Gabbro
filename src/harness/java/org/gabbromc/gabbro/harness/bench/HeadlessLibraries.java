@@ -34,7 +34,15 @@ final class HeadlessLibraries {
     static final String MINECRAFT_SHA256 = "af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c";
     static final String BTA_SHA256 = "389f042bfd5c02f2bb282303a679a2371e6d6d8c80c6d7afec0a9f48c749b982";
 
+    static Path prepareGameJar(Path projectDir, Path vanillaJar, Path btaJar) throws IOException {
+        HeadlessNativeMaps.requireSupportedPlatform();
+        Path game = projectDir.resolve("run/headless/game");
+        Files.createDirectories(game);
+        return mergeGameJar(game.resolve("bta-8.0.1.jar"), vanillaJar, btaJar);
+    }
+
     static Resolved ensure(Path projectDir, Path instanceZip, Path vanillaJar, Path btaJar) throws IOException {
+        HeadlessNativeMaps.requireSupportedPlatform();
         Path root = projectDir.resolve("run/headless");
         Path libraries = root.resolve("libraries");
         Path natives = root.resolve("natives");
@@ -74,8 +82,10 @@ final class HeadlessLibraries {
         requireMinecraft(vanillaJar);
         requireBta(btaJar);
         if (!HeadlessGameJar.current(destination, vanillaJar, btaJar)) {
-            HeadlessGameJar.merge(vanillaJar, btaJar, destination);
-            HeadlessGameJar.writeStamp(destination, vanillaJar, btaJar);
+            HeadlessGameJar.publish(vanillaJar, btaJar, destination);
+        }
+        if (!HeadlessGameJar.current(destination, vanillaJar, btaJar)) {
+            throw new IllegalStateException("Merged game JAR failed integrity verification: " + destination);
         }
         return destination;
     }

@@ -15,6 +15,9 @@ import java.util.stream.Stream;
 /**
  * Checks that headless mixins fail closed against the pinned BTA client and LWJGL jars.
  * Mixin cannot inject a native method, so a native target is a failed audit.
+ * This is a static name and descriptor check. It does not prove that Mixin applied
+ * a hook at runtime, that the dummy window replaced GLFW, or that a remaining
+ * native call is unreachable.
  */
 public final class HeadlessMixinAudit {
     private static final Pattern MIXIN_VALUE = Pattern.compile("@Mixin\\(\\s*value\\s*=\\s*([A-Za-z0-9_$.]+)\\.class");
@@ -43,19 +46,28 @@ public final class HeadlessMixinAudit {
         Path mixinDir = projectDir.resolve("src/testkit/java/org/gabbromc/gabbro/testkit/client/mixin");
         Path mixinsJson = projectDir.resolve("src/testkit/resources/gabbro-testkit.mixins.json");
         problems.addAll(sourceProblems(mixinDir, mixinsJson));
-        Path gameJar = projectDir.resolve("run/headless/game/bta-8.0.1.jar");
+        Path vanilla = projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar");
         Path overlay = projectDir.resolve("upstream/jars/bta.v8.0.1.client.jar");
-        Path libraries = projectDir.resolve("run/headless/libraries");
-        if (!Files.isRegularFile(gameJar) && Files.isRegularFile(overlay)) {
-            gameJar = overlay;
-        }
-        if (!Files.isRegularFile(gameJar) || !Files.isDirectory(libraries)) {
+        Path instanceZip = projectDir.resolve("upstream/babric/8.0.1/bta_fabric_instance_8.0.1.zip");
+        if (!Files.isRegularFile(vanilla) || !Files.isRegularFile(overlay) || !Files.isRegularFile(instanceZip)) {
             if (requireJars) {
-                problems.add("Pinned BTA or LWJGL jars are missing for the headless mixin audit");
+                problems.add("Pinned BTA, Minecraft, or instance jars are missing for the headless mixin audit");
             }
             return problems;
         }
-        problems.addAll(targetProblems(mixinDir, gameJar, overlay, libraries));
+        HeadlessLibraries.Resolved resolved;
+        try {
+            resolved = HeadlessLibraries.ensure(projectDir, instanceZip, vanilla, overlay);
+        } catch (Exception exception) {
+            problems.add("Headless mixin audit could not prepare the launcher classpath: "
+                    + (exception.getMessage() == null ? exception.toString() : exception.getMessage()));
+            return problems;
+        }
+        if (!HeadlessGameJar.current(resolved.gameJar, vanilla, overlay)) {
+            problems.add("Merged game JAR failed integrity verification before the mixin audit");
+            return problems;
+        }
+        problems.addAll(targetProblems(mixinDir, HeadlessClientLaunch.classpath(resolved, resolved.gameJar)));
         return problems;
     }
 
@@ -65,8 +77,12 @@ public final class HeadlessMixinAudit {
         if (!json.contains("\"required\": true") || !json.contains("\"defaultRequire\": 1")) {
             problems.add("gabbro-testkit.mixins.json must keep required=true and defaultRequire=1");
         }
+        if (!json.contains("\"plugin\": \"org.gabbromc.gabbro.testkit.client.mixin.HeadlessMixinPlugin\"")) {
+            problems.add("gabbro-testkit.mixins.json must isolate headless mixins with HeadlessMixinPlugin");
+        }
         try (Stream<Path> listing = Files.list(mixinDir)) {
-            for (Path file : listing.filter(path -> path.getFileName().toString().startsWith("Headless")).toList()) {
+            for (Path file : listing.filter(path -> path.getFileName().toString().startsWith("Headless")
+                    && path.getFileName().toString().endsWith("Mixin.java")).toList()) {
                 String text = Files.readString(file, StandardCharsets.UTF_8);
                 if (text.contains("require = 0") || text.contains("require=0")) {
                     problems.add(file.getFileName() + " still has require=0");
@@ -96,11 +112,12 @@ public final class HeadlessMixinAudit {
         return problems;
     }
 
-    static List<String> targetProblems(Path mixinDir, Path gameJar, Path overlay, Path libraries) throws IOException {
+    static List<String> targetProblems(Path mixinDir, String classpath) throws IOException {
         List<String> problems = new ArrayList<>();
         Map<String, String> cache = new LinkedHashMap<>();
         try (Stream<Path> listing = Files.list(mixinDir)) {
-            for (Path file : listing.filter(path -> path.getFileName().toString().startsWith("Headless")).toList()) {
+            for (Path file : listing.filter(path -> path.getFileName().toString().startsWith("Headless")
+                    && path.getFileName().toString().endsWith("Mixin.java")).toList()) {
                 String text = Files.readString(file, StandardCharsets.UTF_8);
                 Map<String, String> imports = imports(text);
                 Matcher mixin = Pattern.compile(
@@ -123,7 +140,7 @@ public final class HeadlessMixinAudit {
                         if (!descriptor.contains("(")) {
                             continue;
                         }
-                        String javap = javap(cache, classpath(target, gameJar, overlay, libraries), target);
+                        String javap = javap(cache, classpath, target);
                         String problem = match(target, descriptor, javap);
                         if (!problem.isEmpty()) {
                             problems.add(file.getFileName() + ": " + problem);
@@ -177,22 +194,6 @@ public final class HeadlessMixinAudit {
                 return exception.getMessage() == null ? "javap failed" : exception.getMessage();
             }
         });
-    }
-
-    private static String classpath(String target, Path gameJar, Path overlay, Path libraries) throws IOException {
-        StringBuilder text = new StringBuilder();
-        text.append(gameJar.toAbsolutePath());
-        if (Files.isRegularFile(overlay)) {
-            text.append(java.io.File.pathSeparator).append(overlay.toAbsolutePath());
-        }
-        if (Files.isDirectory(libraries)) {
-            try (Stream<Path> listing = Files.list(libraries)) {
-                for (Path jar : listing.filter(path -> path.getFileName().toString().endsWith(".jar")).toList()) {
-                    text.append(java.io.File.pathSeparator).append(jar.toAbsolutePath());
-                }
-            }
-        }
-        return text.toString();
     }
 
     private static Map<String, String> imports(String text) {

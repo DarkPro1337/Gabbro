@@ -52,6 +52,13 @@ public final class ClientBenchmark {
 
     static int execute(String[] args) throws Exception {
         Options options = Options.parse(args);
+        if (options.headless()) {
+            HeadlessNativeMaps.requireSupportedPlatform();
+            HeadlessLibraries.prepareGameJar(
+                    options.projectDir,
+                    options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar"),
+                    options.clientJar);
+        }
         Path lockPath = options.projectDir.resolve("run/benchmarks/benchmark.lock");
         BenchmarkLock lock = BenchmarkLock.acquire(lockPath);
         boolean release = true;
@@ -411,6 +418,7 @@ public final class ClientBenchmark {
         BenchmarkFiles.write(workDir.resolve("gc-summary.txt"), gc);
         BenchmarkFiles.write(workDir.resolve("timings.properties"), timings(marks));
         BenchmarkFiles.write(workDir.resolve("preparation-digs.txt"), digs);
+        BenchmarkFiles.write(workDir.resolve("preparation.properties"), preparationEvidence(messages, digs));
         BenchmarkFiles.write(workDir.resolve("launch-arguments.txt"), launchArguments(command, options));
         String startX = completed == null ? "unavailable" : completed.field("x");
         String startZ = completed == null ? "unavailable" : completed.field("z");
@@ -771,11 +779,34 @@ public final class ClientBenchmark {
     private static int digCount(String digs) {
         int count = 0;
         for (String line : digs.split("\\R")) {
-            if (line.contains("GABBRO_TESTKIT_DIG")) {
+            if (line.contains("GABBRO_TESTKIT_DIG") && !line.contains("GABBRO_TESTKIT_DIG_CONFIRMED")) {
                 count++;
             }
         }
         return count;
+    }
+
+    private static int confirmedDigCount(String clientLog) {
+        int count = 0;
+        if (clientLog == null) {
+            return 0;
+        }
+        for (String line : clientLog.split("\\R")) {
+            if (line.contains("GABBRO_TESTKIT_DIG_CONFIRMED")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static String preparationEvidence(List<ControlLines.Message> messages, String digs) {
+        ControlLines.Message prepared = first(messages, "PREPARED");
+        ControlLines.Message completed = first(messages, "COMPLETED");
+        return "prepared=" + (prepared != null) + "\n"
+                + "preparedY=" + field(prepared, "y") + "\n"
+                + "completedY=" + field(completed, "y") + "\n"
+                + "digAttempts=" + digCount(digs) + "\n"
+                + "digConfirmed=" + confirmedDigCount(digs) + "\n";
     }
 
     private static String launchArguments(List<String> server, Options options) {
@@ -1032,6 +1063,7 @@ public final class ClientBenchmark {
                 + "windowWidth=854\n"
                 + "windowHeight=480\n"
                 + "minecraftJarSha256=" + minecraftJarSha256(options) + "\n"
+                + "gameJarSha256=" + gameJarSha256(options) + "\n"
                 + "diagnosticClientJfr=" + options.clientJfr + "\n"
                 + "benchmarkEvidence=" + (!options.clientJfr) + "\n"
                 + "status=" + status + "\n";
@@ -1043,6 +1075,17 @@ public final class ClientBenchmark {
             return "unavailable";
         }
         return BenchmarkFiles.sha256(vanilla);
+    }
+
+    private static String gameJarSha256(Options options) {
+        if (!options.headless()) {
+            return "none";
+        }
+        Path game = options.projectDir.resolve("run/headless/game/bta-8.0.1.jar");
+        if (!Files.isRegularFile(game)) {
+            return "unavailable";
+        }
+        return BenchmarkFiles.sha256(game);
     }
 
     private static Path diagnosticJfr(Path projectDir, String sessionId) throws IOException {

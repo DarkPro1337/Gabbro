@@ -82,6 +82,13 @@ public final class MatrixRunner {
         if (!resolvedBackend.equals(options.backend)) {
             throw new IllegalStateException("Resolved backend " + resolvedBackend + " was not applied");
         }
+        if (options.headless()) {
+            HeadlessNativeMaps.requireSupportedPlatform();
+            HeadlessLibraries.prepareGameJar(
+                    options.projectDir,
+                    options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar"),
+                    options.clientJar);
+        }
         ExecutionIdentity identity = ExecutionIdentity.capture(options, spec, identityText);
         Outcome outcome = run(options, suppliedText, continueId, LIVE, identity);
         System.out.println("Matrix " + outcome.status + " " + outcome.matrixId + " " + outcome.directory);
@@ -669,6 +676,8 @@ final class ExecutionIdentity {
             "upstreamJarSha256",
             "babricZipSha256",
             "clientJarSha256",
+            "minecraftJarSha256",
+            "gameJarSha256",
             "fixture",
             "fixtureLevelDatSha256",
             "serverJavaVersion",
@@ -724,6 +733,8 @@ final class ExecutionIdentity {
         fields.put("upstreamJarSha256", hash(options.upstreamJar));
         fields.put("babricZipSha256", hash(options.babricZip));
         fields.put("clientJarSha256", hash(options.clientJar));
+        fields.put("minecraftJarSha256", minecraftJarSha256(options));
+        fields.put("gameJarSha256", gameJarSha256(options));
         fields.put("fixture", ClientBenchmark.FIXTURE);
         fields.put("fixtureLevelDatSha256", hash(fixture));
         fields.put("serverJavaVersion", BenchmarkFiles.javaVersion(options.javaExecutable));
@@ -820,6 +831,19 @@ final class ExecutionIdentity {
                                 + "No server or client was launched.");
             }
         }
+        if ("headless".equals(value("backend"))) {
+            for (String key : List.of("minecraftJarSha256", "gameJarSha256")) {
+                if (!value(key).matches("[0-9a-f]{64}")) {
+                    throw new IllegalStateException(
+                            "Refusing to "
+                                    + action
+                                    + " the matrix because "
+                                    + key
+                                    + " is missing or not a SHA-256. Headless identity requires the vanilla and merged game JARs. "
+                                    + "No server or client was launched.");
+                }
+            }
+        }
         if ("unavailable".equals(value("serverJavaVersion")) || "unavailable".equals(value("clientJavaVersion"))) {
             throw new IllegalStateException(
                     "Refusing to "
@@ -872,6 +896,25 @@ final class ExecutionIdentity {
                                 + "No server or client was launched.");
             }
         }
+    }
+
+    private static String minecraftJarSha256(ClientBenchmark.Options options) {
+        Path vanilla = options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar");
+        if (!Files.isRegularFile(vanilla)) {
+            return "unavailable";
+        }
+        return hash(vanilla);
+    }
+
+    private static String gameJarSha256(ClientBenchmark.Options options) {
+        if (!options.headless()) {
+            return "none";
+        }
+        Path game = options.projectDir.resolve("run/headless/game/bta-8.0.1.jar");
+        if (!Files.isRegularFile(game)) {
+            return "unavailable";
+        }
+        return hash(game);
     }
 
     private static String hash(Path file) {
