@@ -15,6 +15,7 @@ format=1
 warmupSeconds=10
 measureSeconds=120
 jfr=false
+backend=prism
 
 configuration lookup-on
 serverProperties=gabbro.optimization.loaded-chunk-lookup=true
@@ -48,6 +49,8 @@ Identifiers are short lowercase tokens. Configurations, workloads, cells, pairs,
 
 `jfr` is a property of the whole matrix. A profiled comparison is a separate matrix from an unprofiled one. The runner does not publish one median across those two kinds of observation.
 
+`backend` is optional. `prism` and `headless` are the accepted values. An omitted field is Prism, so existing specifications keep the graphical backend. `gabbro.bench.backend` selects the backend when the specification omits the field. A declared specification backend that disagrees with that property fails before a server or a client starts. Continuation identity includes the backend, the 854 by 480 window, and the 30 FPS limit. A pair whose accepted cells recorded different backends is `incompatible`. A diagnostic client JFR session is not accepted as matrix evidence. Headless and Prism matrices are different measurement categories. Do not compare a headless matrix with a historical graphical-client matrix.
+
 Warmup and measurement durations are also properties of the whole matrix. Each cell is one fresh server JVM and one fixture copy. Repetitions are additional cells and pairs, not extra runs inside one session.
 
 ## Acceptance thresholds
@@ -68,7 +71,7 @@ Waypoint order is read from `progress.txt`, not from a column of `summary.tsv`. 
 
 A completed process is not an accepted cell. Acceptance also requires the existing session result: measurement line, requested and effective optimization flag, graceful client protocol, confirmed client termination without a forced game exit, graceful server shutdown, and, when `jfr=true`, the existing profile evidence. `clientExit=unavailable` stays unavailable.
 
-An accepted cell, a comparable pair, and a complete matrix are separate. A pair is comparable only when both cells are accepted and share workload, window, JFR state, and fixture hash. A same-artifact pair also requires one Gabbro JAR hash. A cross-artifact pair may record two Gabbro JAR hashes when each launched hash is the SHA-256 that configuration declared. Any other artifact difference is `incompatible` and has no paired difference. `executionOrder` stays the planned cell order. `acceptedOrder` stays the chronology of the accepted session ids.
+An accepted cell, a comparable pair, and a complete matrix are separate. A pair is comparable only when both cells are accepted and share workload, window, JFR state, backend, and fixture hash. A same-artifact pair also requires one Gabbro JAR hash. A cross-artifact pair may record two Gabbro JAR hashes when each launched hash is the SHA-256 that configuration declared. Any other artifact difference is `incompatible` and has no paired difference. `executionOrder` stays the planned cell order. `acceptedOrder` stays the chronology of the accepted session ids.
 
 ## Difference and aggregation
 
@@ -88,7 +91,7 @@ PowerShell needs the quotes.
 
 The twelve-session order from 14 Dec 2026 is `docs/benchmarks/examples/m22-chronological-order.matrix`. Running that file would repeat the measurement. It is an example of the specification, not a new result.
 
-Do not pass `gabbro.bench.workload`, `gabbro.bench.warmup`, `gabbro.bench.measure`, `gabbro.bench.runs`, `gabbro.bench.jfr`, or `gabbro.bench.serverProperties` to this task. Those values live in the specification. `gabbro.bench.prism`, `gabbro.bench.prismData`, `gabbro.bench.instance`, and `gabbro.bench.clientJava` still select the client, as they do for `clientBenchmark`.
+Do not pass `gabbro.bench.workload`, `gabbro.bench.warmup`, `gabbro.bench.measure`, `gabbro.bench.runs`, `gabbro.bench.jfr`, or `gabbro.bench.serverProperties` to this task. Those values live in the specification. `gabbro.bench.prism`, `gabbro.bench.prismData`, `gabbro.bench.instance`, `gabbro.bench.clientJava`, and `gabbro.bench.backend` still select the client, as they do for `clientBenchmark`. A headless matrix can also set `backend=headless` in the specification.
 
 ## Continuation
 
@@ -96,7 +99,7 @@ Do not pass `gabbro.bench.workload`, `gabbro.bench.warmup`, `gabbro.bench.measur
 .\gradlew.bat clientBenchmarkMatrix --console=plain "-Pgabbro.bench.matrixId=<matrixId>"
 ```
 
-Continuation requires the same specification bytes and the same execution identity: Git revision, dirty state, porcelain hash, the process Gabbro JAR, the artifact plan (each configuration's reference, SHA-256, and source revision), TestKit JAR, upstream JAR, Babric zip, client JAR, fixture id and `level.dat` hash, server and client JVM versions, the pinned server JVM arguments, and the specification hash. A changed explicit JAR fails that check before a server or a client starts. Start a new matrix for a different environment.
+Continuation requires the same specification bytes and the same execution identity: Git revision, dirty state, porcelain hash, the process Gabbro JAR, the artifact plan (each configuration's reference, SHA-256, and source revision), TestKit JAR, upstream JAR, Babric zip, client JAR, fixture id and `level.dat` hash, server and client JVM versions, the pinned server JVM arguments, the backend, the window size, the FPS limit, and the specification hash. A changed explicit JAR fails that check before a server or a client starts. Start a new matrix for a different environment.
 
 Accepted cells are not rerun. If an accepted session directory is gone, or its evidence no longer meets acceptance, continuation stops instead of inventing that evidence. A failed or incomplete cell is retried with a new session id and the same cell id. The earlier attempt stays on disk. Continuation keeps `executionOrder` as the planned cell sequence. The published `acceptedOrder` follows the session ids that were actually accepted.
 

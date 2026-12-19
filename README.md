@@ -53,7 +53,7 @@ Connect to `127.0.0.1:35583`. You can use `profile connected-idle 10 120` in the
 
 The development tasks use disposable worlds under `run/`. They aren't intended for hosting a live server.
 
-`clientBenchmark` runs one TestKit session. `headlessClientBenchmark` is an isolated direct-client backend for the same workloads. `clientBenchmarkMatrix` orders those sessions into explicit pairs. Setup is in [TestKit](docs/testkit.md) and [the matrix runner](docs/benchmarks/matrix.md).
+`clientBenchmark` runs one TestKit session on the Prism backend by default. `headlessClientBenchmark` is the direct-client backend for the same workloads. `clientBenchmarkMatrix` orders those sessions into explicit pairs. `gabbro.bench.backend` selects `prism` or `headless`. Setup is in [TestKit](docs/testkit.md) and [the matrix runner](docs/benchmarks/matrix.md).
 
 `differentialCheck` compares loaded-chunk behavior on disposable worlds. It is a correctness check, not a benchmark. The rules are in [differential testing](docs/differential.md).
 

@@ -227,12 +227,20 @@ public final class ClientBenchmark {
                 run.instanceDir = HeadlessClientLaunch.gameDir(workDir);
                 run.headless = true;
                 run.prismLog = workDir.resolve("client-stderr.log");
+                Path clientJfr = options.clientJfr
+                        ? diagnosticJfr(options.projectDir, sessionDir.getFileName().toString())
+                        : null;
                 run.client = HeadlessClientLaunch.launch(
-                        options.clientJava, libraries, libraries.gameJar, workDir, token, run.control.port());
+                        options.clientJava,
+                        libraries,
+                        libraries.gameJar,
+                        workDir,
+                        token,
+                        run.control.port(),
+                        clientJfr);
                 run.control.acceptHello(token, HELLO_MS, () -> HeadlessClientLaunch.startupProblem(run.client, workDir));
                 HeadlessClientLaunch.awaitStartupLog(run.client, workDir, 60_000L);
-                String mapped = HeadlessClientLaunch.mappedLibraries(run.client.pid());
-                BenchmarkFiles.write(workDir.resolve("client-native-maps.txt"), mapped.isEmpty() ? "none\n" : mapped + "\n");
+                HeadlessClientLaunch.recordNativeMaps(workDir, "startup", run.client.pid());
             } else {
                 ClientInstance.prepare(
                         options.instanceDir,
@@ -253,12 +261,19 @@ public final class ClientBenchmark {
                 throw failed(ready, "client-ready");
             }
             marks.put("ready", millis(origin));
+            if (options.headless()) {
+                HeadlessClientLaunch.requireHeadlessWindow(workDir);
+                HeadlessClientLaunch.recordNativeMaps(workDir, "ready", run.client.pid());
+            }
             run.control.send(ControlLines.prepare(options.workload));
             ControlLines.Message prepared = awaitClient(run, "PREPARED", PREPARE_MS);
             if (prepared == null || "FAILED".equals(prepared.type)) {
                 throw failed(prepared, "client-prepare");
             }
             marks.put("prepared", millis(origin));
+            if (options.headless()) {
+                HeadlessClientLaunch.recordNativeMaps(workDir, "prepared", run.client.pid());
+            }
             writeLine(run.serverIn, options.jfr
                     ? "profile " + options.workload + " " + options.warmupSeconds + " " + options.measureSeconds
                     : "gabbro-bench window " + options.warmupSeconds + " " + options.measureSeconds);
@@ -271,6 +286,9 @@ public final class ClientBenchmark {
             awaitLog(run.server, workDir.resolve("logs/latest.log"), "[Gabbro/INFO]: GABBRO_BENCH_OPEN",
                     windowMillis(options) , "server-open");
             marks.put("opened", millis(origin));
+            if (options.headless()) {
+                HeadlessClientLaunch.recordNativeMaps(workDir, "opened", run.client.pid());
+            }
             awaitWindowClose(run.server, workDir.resolve("logs/latest.log"), windowMillis(options));
             marks.put("closed", millis(origin));
             run.control.send(ControlLines.command("STOP"));
@@ -279,6 +297,9 @@ public final class ClientBenchmark {
                 throw failed(completed, "client-stop");
             }
             marks.put("completed", millis(origin));
+            if (options.headless() && OwnedProcess.alive(run.client)) {
+                HeadlessClientLaunch.recordNativeMaps(workDir, "completed", run.client.pid());
+            }
             run.control.send(ControlLines.command("DISCONNECT"));
             ControlLines.Message exiting = awaitClient(run, "EXITING", DISCONNECT_MS);
             if (exiting == null || "FAILED".equals(exiting.type)) {
@@ -382,6 +403,9 @@ public final class ClientBenchmark {
                 ? HeadlessClientLaunch.gameDir(workDir).resolve("options.txt")
                 : options.instanceDir.resolve("minecraft").resolve("options.txt");
         check.configProblem = configProblem(readQuiet(optionsFile));
+        if (options.headless()) {
+            check.headlessProblem = HeadlessClientLaunch.evidenceProblem(workDir);
+        }
         String reason = ClientRunChecks.reason(check);
         String status = reason.isEmpty() ? "completed" : (completed == null ? "incomplete" : "failed");
         BenchmarkFiles.write(workDir.resolve("gc-summary.txt"), gc);
@@ -1004,7 +1028,27 @@ public final class ClientBenchmark {
                 + "pauseOnLostFocus=false\n"
                 + "renderDistance=10\n"
                 + "clientJava=" + options.clientJava.toString().replace('\\', '/') + "\n"
+                + "backend=" + options.backend + "\n"
+                + "windowWidth=854\n"
+                + "windowHeight=480\n"
+                + "minecraftJarSha256=" + minecraftJarSha256(options) + "\n"
+                + "diagnosticClientJfr=" + options.clientJfr + "\n"
+                + "benchmarkEvidence=" + (!options.clientJfr) + "\n"
                 + "status=" + status + "\n";
+    }
+
+    private static String minecraftJarSha256(Options options) {
+        Path vanilla = options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar");
+        if (!Files.isRegularFile(vanilla)) {
+            return "unavailable";
+        }
+        return BenchmarkFiles.sha256(vanilla);
+    }
+
+    private static Path diagnosticJfr(Path projectDir, String sessionId) throws IOException {
+        Path directory = projectDir.resolve("run/diagnostics/headless-client").resolve(sessionId);
+        Files.createDirectories(directory);
+        return directory.resolve("client.jfr");
     }
 
     private static String gabbroJarSha256(Options options, String installedGabbroSha256) {
@@ -1175,6 +1219,7 @@ public final class ClientBenchmark {
         final String artifactRevision;
         final String expectedGabbroSha256;
         final String backend;
+        final boolean clientJfr;
 
         boolean headless() {
             return "headless".equals(backend);
@@ -1202,7 +1247,8 @@ public final class ClientBenchmark {
                 String artifactReference,
                 String artifactRevision,
                 String expectedGabbroSha256,
-                String backend) {
+                String backend,
+                boolean clientJfr) {
             this.projectDir = projectDir;
             this.javaExecutable = javaExecutable;
             this.upstreamJar = upstreamJar;
@@ -1225,6 +1271,7 @@ public final class ClientBenchmark {
             this.artifactRevision = artifactRevision;
             this.expectedGabbroSha256 = expectedGabbroSha256;
             this.backend = backend == null || backend.isBlank() ? "prism" : backend;
+            this.clientJfr = clientJfr;
         }
 
         static Options parse(String[] args) {
@@ -1260,6 +1307,13 @@ public final class ClientBenchmark {
             if (!"prism".equals(backend) && !"headless".equals(backend)) {
                 throw new IllegalArgumentException("backend must be prism or headless");
             }
+            boolean clientJfr = supplied(values, "client-jfr") && parseBool(chosen(values, "client-jfr", "false"));
+            if (clientJfr && !"headless".equals(backend)) {
+                throw new IllegalArgumentException("client JFR is a headless diagnostic and is not a Prism measurement");
+            }
+            if (clientJfr && jfr) {
+                throw new IllegalArgumentException("client JFR cannot share a session with the server profile recording");
+            }
             Options options = new Options(
                     projectDir,
                     Path.of(required(values, "java")),
@@ -1282,7 +1336,8 @@ public final class ClientBenchmark {
                     "current",
                     "none",
                     null,
-                    backend);
+                    backend,
+                    clientJfr);
             requireFile(options.javaExecutable, "Java executable");
             requireFile(options.upstreamJar, "Upstream JAR");
             requireFile(options.babricZip, "Babric zip");
@@ -1348,7 +1403,8 @@ public final class ClientBenchmark {
                     "current",
                     "none",
                     null,
-                    "prism");
+                    "prism",
+                    false);
         }
 
         private Options copy(
@@ -1380,7 +1436,45 @@ public final class ClientBenchmark {
                     artifactReference,
                     artifactRevision,
                     expectedGabbroSha256,
-                    backend);
+                    backend,
+                    clientJfr);
+        }
+
+        Options withBackend(String backend) {
+            if (!"prism".equals(backend) && !"headless".equals(backend)) {
+                throw new IllegalArgumentException("backend must be prism or headless");
+            }
+            Options selected = new Options(
+                    projectDir,
+                    javaExecutable,
+                    upstreamJar,
+                    babricZip,
+                    gabbroJar,
+                    testkitJar,
+                    clientJar,
+                    instanceZip,
+                    prismExecutable,
+                    prismData,
+                    instanceDir,
+                    workload,
+                    warmupSeconds,
+                    measureSeconds,
+                    runs,
+                    jfr,
+                    serverProperties,
+                    clientJava,
+                    artifactReference,
+                    artifactRevision,
+                    expectedGabbroSha256,
+                    backend,
+                    clientJfr);
+            if (!selected.headless()) {
+                requireFile(selected.prismExecutable, "Prism Launcher");
+                if (!Files.isDirectory(selected.prismData)) {
+                    throw new IllegalArgumentException("Prism data directory is missing: " + selected.prismData);
+                }
+            }
+            return selected;
         }
 
         Options withServerArtifact(Path gabbroJar, String artifactReference, String artifactRevision, String artifactSha256) {
@@ -1412,7 +1506,8 @@ public final class ClientBenchmark {
                     artifactReference,
                     artifactRevision,
                     artifactSha256,
-                    backend);
+                    backend,
+                    clientJfr);
         }
 
         private static int parseRuns(String raw) {

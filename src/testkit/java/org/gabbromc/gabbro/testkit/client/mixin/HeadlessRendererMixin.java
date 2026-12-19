@@ -22,4 +22,25 @@ abstract class HeadlessRendererMixin {
             callback.cancel();
         }
     }
+
+    @Inject(method = "reload()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipReload(CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "setupFramebuffer()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipFramebuffer(CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "create()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipCreate(CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
 }

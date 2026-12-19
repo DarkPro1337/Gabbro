@@ -65,4 +65,26 @@ abstract class HeadlessKeyboardMixin {
             callback.setReturnValue(value);
         }
     }
+
+    @Inject(method = "areRepeatEventsEnabled()Z", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$areRepeatEventsEnabled_96fde2(CallbackInfoReturnable<Boolean> callback) {
+        if (HeadlessMode.enabled()) {
+            callback.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "enableRepeatEvents(Z)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$enableRepeatEvents_8e09bc(boolean a0, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "getKeyName(I)Ljava/lang/String;", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$getKeyName_d86593(int a0, CallbackInfoReturnable<java.lang.String> callback) {
+        if (HeadlessMode.enabled()) {
+            callback.setReturnValue("");
+        }
+    }
 }

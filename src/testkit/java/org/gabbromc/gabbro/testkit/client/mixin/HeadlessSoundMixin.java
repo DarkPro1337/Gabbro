@@ -19,6 +19,27 @@ abstract class HeadlessSoundMixin {
         }
     }
 
+    @Inject(method = "loadLibrary()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipLoadLibrary(CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "updateOptions()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipUpdateOptions(CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "setMuted(Z)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipMuted(boolean muted, CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
+
     @Inject(method = "updateListener(Lnet/minecraft/core/entity/Mob;F)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private void gabbro$skipListener(Mob listener, float partialTick, CallbackInfo callback) {
         if (HeadlessMode.enabled()) {

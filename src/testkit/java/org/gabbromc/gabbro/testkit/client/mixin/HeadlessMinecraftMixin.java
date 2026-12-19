@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = Minecraft.class, remap = false)
@@ -38,10 +39,34 @@ abstract class HeadlessMinecraftMixin {
         Minecraft minecraft = (Minecraft) (Object) this;
         String screen = minecraft.currentScreen == null ? "none" : minecraft.currentScreen.getClass().getName();
         TestKitClient.LOGGER.info("GABBRO_TESTKIT_HEADLESS_STARTED screen={}", screen);
+        TestKitClient.LOGGER.info(
+                "GABBRO_TESTKIT_HEADLESS_WINDOW class={} handle={}",
+                gameWindow == null ? "none" : gameWindow.getClass().getName(),
+                gameWindow == null ? -1L : gameWindow.getHandle());
+    }
+
+    @Redirect(
+            method = "startGame()V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/net/thread/ThreadDownloadResources;start()V"),
+            require = 1,
+            remap = false)
+    private void gabbro$skipDownloadStart(net.minecraft.client.net.thread.ThreadDownloadResources thread) {
+        if (!HeadlessMode.enabled()) {
+            thread.start();
+        }
     }
 
     @Inject(method = "loadScreen()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private void gabbro$skipLoadScreen(CallbackInfo callback) {
+        if (HeadlessMode.enabled()) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "screenshotListener()V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private void gabbro$skipScreenshot(CallbackInfo callback) {
         if (HeadlessMode.enabled()) {
             callback.cancel();
         }

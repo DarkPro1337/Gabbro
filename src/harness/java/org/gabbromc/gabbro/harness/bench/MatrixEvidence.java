@@ -65,6 +65,7 @@ final class MatrixEvidence {
                     spec.measureSeconds,
                     "",
                     "",
+                    "",
                     metrics);
         }
         String statusText = text(sessionDir.resolve("status.txt")).trim();
@@ -123,6 +124,7 @@ final class MatrixEvidence {
                 spec.measureSeconds,
                 manifest.getOrDefault("gabbroJarSha256", ""),
                 manifest.getOrDefault("fixtureLevelDatSha256", ""),
+                manifest.getOrDefault("backend", ""),
                 metrics);
     }
 
@@ -320,6 +322,13 @@ final class MatrixEvidence {
         compare(problems, "manifest-warmup", manifest.get("warmupSeconds"), Long.toString(spec.warmupSeconds));
         compare(problems, "manifest-measure", manifest.get("measureSeconds"), Long.toString(spec.measureSeconds));
         compare(problems, "manifest-jfr", manifest.get("jfr"), Boolean.toString(spec.jfr));
+        compare(problems, "manifest-backend", manifest.get("backend"), identity.value("backend"));
+        compare(problems, "manifest-window-width", manifest.get("windowWidth"), identity.value("windowWidth"));
+        compare(problems, "manifest-window-height", manifest.get("windowHeight"), identity.value("windowHeight"));
+        compare(problems, "manifest-fps", manifest.get("fpsLimit"), identity.value("fpsLimit"));
+        if ("true".equals(manifest.get("diagnosticClientJfr")) || "false".equals(manifest.get("benchmarkEvidence"))) {
+            problems.add("diagnostic-client-jfr");
+        }
         String properties = spec.configurations.get(cell.configurationId).serverProperties;
         String expectedProperties = properties.isEmpty() ? "none" : properties;
         compare(problems, "manifest-properties", manifest.get("serverProperties"), expectedProperties);
@@ -784,6 +793,9 @@ final class MatrixEvidence {
         if (a.jfr != b.jfr) {
             return "profiled-and-unprofiled";
         }
+        if (!a.backend.equals(b.backend) || a.backend.isBlank()) {
+            return "backend";
+        }
         if (!a.workload.equals(b.workload)) {
             return "workload";
         }
@@ -895,6 +907,7 @@ final class MatrixEvidence {
         final long measureSeconds;
         final String gabbroJarSha256;
         final String fixtureHash;
+        final String backend;
         final Map<String, String> metrics;
 
         Observation(
@@ -911,6 +924,7 @@ final class MatrixEvidence {
                 long measureSeconds,
                 String gabbroJarSha256,
                 String fixtureHash,
+                String backend,
                 Map<String, String> metrics) {
             this.cellId = cellId;
             this.attempt = attempt;
@@ -925,6 +939,7 @@ final class MatrixEvidence {
             this.measureSeconds = measureSeconds;
             this.gabbroJarSha256 = gabbroJarSha256 == null ? "" : gabbroJarSha256;
             this.fixtureHash = fixtureHash == null ? "" : fixtureHash;
+            this.backend = backend == null ? "" : backend;
             this.metrics = Map.copyOf(metrics);
         }
 

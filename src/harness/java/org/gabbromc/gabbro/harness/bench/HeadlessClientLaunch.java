@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -56,10 +55,26 @@ final class HeadlessClientLaunch {
             Path gameDir,
             String token,
             int controlPort) {
+        return command(clientJava, libraries, clientJar, gameDir, token, controlPort, null);
+    }
+
+    static List<String> command(
+            Path clientJava,
+            HeadlessLibraries.Resolved libraries,
+            Path clientJar,
+            Path gameDir,
+            String token,
+            int controlPort,
+            Path clientJfr) {
         List<String> command = new ArrayList<>();
         command.add(clientJava.toString());
         command.add("-Xms512M");
         command.add("-Xmx2048M");
+        if (clientJfr != null) {
+            command.add("-XX:StartFlightRecording=filename="
+                    + clientJfr.toAbsolutePath()
+                    + ",settings=profile,dumponexit=true");
+        }
         command.add("-Djava.library.path=" + libraries.natives.toAbsolutePath());
         command.add("-Dorg.lwjgl.librarypath=" + libraries.natives.toAbsolutePath());
         command.add("-Dgabbro.testkit.headless=true");
@@ -100,10 +115,22 @@ final class HeadlessClientLaunch {
             Path workDir,
             String token,
             int controlPort) throws IOException {
+        return launch(clientJava, libraries, clientJar, workDir, token, controlPort, null);
+    }
+
+    static Process launch(
+            Path clientJava,
+            HeadlessLibraries.Resolved libraries,
+            Path clientJar,
+            Path workDir,
+            String token,
+            int controlPort,
+            Path clientJfr) throws IOException {
         Path gameDir = gameDir(workDir);
         Path stdout = workDir.resolve("client-stdout.log");
         Path stderr = workDir.resolve("client-stderr.log");
-        ProcessBuilder builder = new ProcessBuilder(command(clientJava, libraries, clientJar, gameDir, token, controlPort));
+        ProcessBuilder builder = new ProcessBuilder(
+                command(clientJava, libraries, clientJar, gameDir, token, controlPort, clientJfr));
         builder.directory(gameDir.toFile());
         builder.redirectOutput(stdout.toFile());
         builder.redirectError(stderr.toFile());
@@ -219,24 +246,61 @@ final class HeadlessClientLaunch {
     }
 
     static String mappedLibraries(long pid) {
-        Path maps = Path.of("/proc", Long.toString(pid), "maps");
-        try {
-            if (!Files.isRegularFile(maps)) {
-                return "";
-            }
-            String text = Files.readString(maps).toLowerCase(Locale.ROOT);
-            StringBuilder found = new StringBuilder();
-            for (String name : List.of("libglfw", "liblwjgl", "libopenal", "libgl.so", "llvmpipe", "swrast")) {
-                if (text.contains(name)) {
-                    if (found.length() > 0) {
-                        found.append(',');
-                    }
-                    found.append(name);
-                }
-            }
-            return found.toString();
-        } catch (IOException exception) {
+        HeadlessNativeMaps.Snapshot snapshot = HeadlessNativeMaps.capture(pid);
+        if (snapshot.sonames.isEmpty()) {
             return "";
         }
+        return String.join(",", snapshot.sonames);
+    }
+
+    static void recordNativeMaps(Path workDir, String phase, long pid) {
+        HeadlessNativeMaps.Snapshot snapshot = HeadlessNativeMaps.capture(pid);
+        Path file = workDir.resolve("client-native-maps.txt");
+        String previous = read(file);
+        String block = HeadlessNativeMaps.render(phase, snapshot);
+        BenchmarkFiles.write(file, previous.isBlank() ? block : previous + "\n" + block);
+        String problem = HeadlessNativeMaps.problem(snapshot);
+        if (!problem.isEmpty()) {
+            throw new IllegalStateException(problem);
+        }
+    }
+
+    static void requireHeadlessWindow(Path workDir) {
+        String text = logs(workDir);
+        if (!text.contains("GABBRO_TESTKIT_HEADLESS_WINDOW class=org.gabbromc.gabbro.testkit.client.headless.HeadlessGameWindow")) {
+            throw new IllegalStateException("headless-window: dummy GameWindow was not installed");
+        }
+        if (text.contains("Initializing GLFW...")) {
+            throw new IllegalStateException("headless-window: GLFW window initialization ran");
+        }
+    }
+
+    static String evidenceProblem(Path workDir) {
+        String logs = logs(workDir);
+        if (!logs.contains("GABBRO_TESTKIT_HEADLESS_WINDOW class=org.gabbromc.gabbro.testkit.client.headless.HeadlessGameWindow")) {
+            return "headless-window";
+        }
+        if (logs.contains("Initializing GLFW...")) {
+            return "headless-window";
+        }
+        String maps = read(workDir.resolve("client-native-maps.txt"));
+        if (maps.isBlank()) {
+            return "headless-native";
+        }
+        for (String phase : HeadlessNativeMaps.phases()) {
+            if (!maps.contains("phase=" + phase)) {
+                return "headless-native";
+            }
+        }
+        if (maps.contains("displaySockets=") && !maps.contains("displaySockets=none")) {
+            return "headless-native";
+        }
+        if (maps.contains("displayEnvironment=") && !maps.contains("displayEnvironment=none")) {
+            return "headless-native";
+        }
+        if (maps.contains("softwareRasterizer=true")) {
+            return "headless-native";
+        }
+        return "";
     }
 }

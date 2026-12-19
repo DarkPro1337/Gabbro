@@ -22,7 +22,7 @@ abstract class HeadlessGlMixin {
         }
     }
 
-    @Inject(method = "getCapabilities()Lorg/lwjgl/opengl/GLCapabilities;", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+    @Inject(method = "getCapabilities()Lorg/lwjgl/opengl/GLCapabilities;", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private static void gabbro$getCapabilities(CallbackInfoReturnable<Object> callback) {
         if (HeadlessMode.enabled()) {
             callback.setReturnValue(null);

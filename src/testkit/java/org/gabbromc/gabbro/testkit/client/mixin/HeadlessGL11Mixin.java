@@ -290,4 +290,73 @@ abstract class HeadlessGL11Mixin {
         callback.cancel();
     }
 
+
+    @Inject(method = "glCallLists(Ljava/nio/IntBuffer;)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glCallLists_5bbc61(java.nio.IntBuffer a0, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glColorPointer(IIIJ)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glColorPointer_cd0828(int a0, int a1, int a2, long a3, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glGenTextures(Ljava/nio/IntBuffer;)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glGenTextures_e860cb(java.nio.IntBuffer a0, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        if (a0 != null) {
+            for (int index = 0; index < a0.remaining(); index++) {
+                a0.put(a0.position() + index, 1);
+            }
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glLineWidth(F)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glLineWidth_07e413(float a0, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glNormalPointer(IIJ)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glNormalPointer_9fdd30(int a0, int a1, long a2, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glReadPixels(IIIIIILjava/nio/ByteBuffer;)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glReadPixels_fd2e6d(int a0, int a1, int a2, int a3, int a4, int a5, java.nio.ByteBuffer a6, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glTexCoordPointer(IIIJ)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glTexCoordPointer_af7a8d(int a0, int a1, int a2, long a3, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
+
+    @Inject(method = "glVertexPointer(IIIJ)V", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$glVertexPointer_704a05(int a0, int a1, int a2, long a3, CallbackInfo callback) {
+        if (!HeadlessMode.enabled()) {
+            return;
+        }
+        callback.cancel();
+    }
 }

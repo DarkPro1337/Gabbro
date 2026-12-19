@@ -437,6 +437,16 @@ val harnessTestTask = tasks.register<Test>("harnessTest") {
     useJUnitPlatform()
 }
 
+val verifyHeadlessMixins = tasks.register<JavaExec>("verifyHeadlessMixins") {
+    group = "verification"
+    description = "Checks headless mixin targets against the pinned BTA client and LWJGL jars."
+    dependsOn(verifyClient, "compileHarnessJava")
+    classpath = harnessSource.runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.harness.bench.HeadlessMixinAudit")
+    workingDir = rootDir
+    args(rootDir.absolutePath)
+}
+
 tasks.named("check") {
     dependsOn(verifyUpstream, verifyBabric, verifyGabbroJar, harnessTestTask)
 }
@@ -978,6 +988,7 @@ tasks.register<JavaExec>("clientBenchmark") {
                 "prismData" to "prism-data",
                 "instance" to "instance",
                 "clientJava" to "client-java",
+                "backend" to "backend",
             )) {
                 val supplied = suppliedProperty("gabbro.bench.$property")
                 arguments += "--$argument-raw"
@@ -1070,6 +1081,8 @@ tasks.register<JavaExec>("clientBenchmarkMatrix") {
                 "--client-jar", clientJar.asFile.absolutePath,
                 "--instance-zip", clientInstanceZip.asFile.absolutePath,
             )
+            val backend = suppliedProperty("gabbro.bench.backend")
+            val defaultClientJava = file("/usr/lib/jvm/temurin-17-jdk-amd64/bin/java")
             for ((property, argument) in listOf(
                 "matrix" to "matrix",
                 "matrixId" to "matrix-id",
@@ -1077,12 +1090,80 @@ tasks.register<JavaExec>("clientBenchmarkMatrix") {
                 "prismData" to "prism-data",
                 "instance" to "instance",
                 "clientJava" to "client-java",
+                "backend" to "backend",
             )) {
                 val supplied = suppliedProperty("gabbro.bench.$property")
-                arguments += "--$argument-raw"
-                arguments += supplied.first
-                arguments += "--$argument-supplied"
-                arguments += supplied.second
+                if (property == "clientJava"
+                    && supplied.second == "no"
+                    && backend.first == "headless"
+                    && defaultClientJava.isFile
+                ) {
+                    arguments += "--client-java-raw"
+                    arguments += defaultClientJava.absolutePath
+                    arguments += "--client-java-supplied"
+                    arguments += "yes"
+                } else {
+                    arguments += "--$argument-raw"
+                    arguments += supplied.first
+                    arguments += "--$argument-supplied"
+                    arguments += supplied.second
+                }
+            }
+            return arguments
+        }
+    })
+}
+
+tasks.register<JavaExec>("headlessClientProfile") {
+    group = "gabbro"
+    description = "Records a diagnostic client JFR of one headless TestKit session. This is not benchmark evidence."
+    dependsOn(verifyBabric, verifyClient, gabbroJar, testkitJar, "compileHarnessJava")
+    classpath = harnessSource.runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.harness.bench.ClientBenchmark")
+    workingDir = rootDir
+    javaLauncher.set(serverLauncher)
+    outputs.upToDateWhen { false }
+    argumentProviders.add(object : CommandLineArgumentProvider {
+        override fun asArguments(): Iterable<String> {
+            rejectConsistencyDiagnostic()
+            val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+            val gabbro = gabbroJar.get().archiveFile.get().asFile
+            val testkit = testkitJar.get().archiveFile.get().asFile
+            val defaultClientJava = file("/usr/lib/jvm/temurin-17-jdk-amd64/bin/java")
+            val arguments = mutableListOf(
+                "--project-dir", rootDir.absolutePath,
+                "--java", javaExecutable.absolutePath,
+                "--upstream-jar", upstreamJar.asFile.absolutePath,
+                "--babric-zip", babricZip.asFile.absolutePath,
+                "--gabbro-jar", gabbro.absolutePath,
+                "--testkit-jar", testkit.absolutePath,
+                "--client-jar", clientJar.asFile.absolutePath,
+                "--instance-zip", clientInstanceZip.asFile.absolutePath,
+                "--backend-raw", "headless",
+                "--backend-supplied", "yes",
+                "--client-jfr-raw", "true",
+                "--client-jfr-supplied", "yes",
+            )
+            for ((property, argument) in listOf(
+                "workload" to "workload",
+                "warmup" to "warmup",
+                "measure" to "measure",
+                "runs" to "runs",
+                "serverProperties" to "server-properties",
+                "clientJava" to "client-java",
+            )) {
+                val supplied = suppliedProperty("gabbro.bench.$property")
+                if (property == "clientJava" && supplied.second == "no" && defaultClientJava.isFile) {
+                    arguments += "--client-java-raw"
+                    arguments += defaultClientJava.absolutePath
+                    arguments += "--client-java-supplied"
+                    arguments += "yes"
+                } else {
+                    arguments += "--$argument-raw"
+                    arguments += supplied.first
+                    arguments += "--$argument-supplied"
+                    arguments += supplied.second
+                }
             }
             return arguments
         }

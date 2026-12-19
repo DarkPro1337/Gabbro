@@ -20,6 +20,8 @@ final class MatrixSpecification {
     final long warmupSeconds;
     final long measureSeconds;
     final boolean jfr;
+    final String backend;
+    final boolean backendDeclared;
     final Map<String, Configuration> configurations;
     final Map<String, WorkloadRule> workloads;
     final Map<String, Cell> cells;
@@ -30,6 +32,8 @@ final class MatrixSpecification {
             long warmupSeconds,
             long measureSeconds,
             boolean jfr,
+            String backend,
+            boolean backendDeclared,
             Map<String, Configuration> configurations,
             Map<String, WorkloadRule> workloads,
             Map<String, Cell> cells,
@@ -38,6 +42,8 @@ final class MatrixSpecification {
         this.warmupSeconds = warmupSeconds;
         this.measureSeconds = measureSeconds;
         this.jfr = jfr;
+        this.backend = backend;
+        this.backendDeclared = backendDeclared;
         this.configurations = Map.copyOf(configurations);
         this.workloads = Map.copyOf(workloads);
         this.cells = Map.copyOf(cells);
@@ -120,7 +126,11 @@ final class MatrixSpecification {
                 throw new IllegalArgumentException("matrix specification line " + (index + 1) + " is incomplete");
             }
             if ("root".equals(mode)) {
-                if (!key.equals("format") && !key.equals("warmupSeconds") && !key.equals("measureSeconds") && !key.equals("jfr")) {
+                if (!key.equals("format")
+                        && !key.equals("warmupSeconds")
+                        && !key.equals("measureSeconds")
+                        && !key.equals("jfr")
+                        && !key.equals("backend")) {
                     throw new IllegalArgumentException("unknown matrix field " + key);
                 }
                 if (header.put(key, value) != null) {
@@ -304,6 +314,11 @@ final class MatrixSpecification {
         if (!"true".equals(jfrText) && !"false".equals(jfrText)) {
             throw new IllegalArgumentException("jfr must be true or false");
         }
+        boolean backendDeclared = header.containsKey("backend");
+        String backend = backendDeclared ? header.get("backend") : "prism";
+        if (!"prism".equals(backend) && !"headless".equals(backend)) {
+            throw new IllegalArgumentException("backend must be prism or headless");
+        }
         if (configurations.isEmpty() || cells.isEmpty() || pairs.isEmpty()) {
             throw new IllegalArgumentException("a matrix needs a configuration, a cell, and a pair");
         }
@@ -353,14 +368,20 @@ final class MatrixSpecification {
             paired.add(pair.cellA);
             paired.add(pair.cellB);
         }
-        return new MatrixSpecification(warmup, measure, "true".equals(jfrText), configurations, workloads, cells, pairs, order);
+        return new MatrixSpecification(
+                warmup, measure, "true".equals(jfrText), backend, backendDeclared, configurations, workloads, cells, pairs, order);
     }
 
     static String plan(MatrixSpecification spec) {
+        return plan(spec, spec.backend);
+    }
+
+    static String plan(MatrixSpecification spec, String backend) {
         StringBuilder text = new StringBuilder();
         text.append("warmupSeconds=").append(spec.warmupSeconds).append('\n');
         text.append("measureSeconds=").append(spec.measureSeconds).append('\n');
         text.append("jfr=").append(spec.jfr).append('\n');
+        text.append("backend=").append(backend).append('\n');
         int index = 1;
         for (String cellId : spec.order) {
             Cell cell = spec.cells.get(cellId);

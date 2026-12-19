@@ -33,6 +33,61 @@ class MatrixRunnerTest {
         assertThrows(IllegalArgumentException.class, () -> MatrixSpecification.parse(
                 pairSpec().replace("connected-idle", "unknown-workload")));
         assertThrows(IllegalArgumentException.class, () -> MatrixSpecification.parse(pairSpec() + "\norder a\n"));
+        assertThrows(IllegalArgumentException.class, () -> MatrixSpecification.parse(
+                pairSpec().replace("jfr=false", "jfr=false\nbackend=software")));
+    }
+
+    @Test
+    void omittedBackendStaysPrismAndDeclaredBackendIsRecorded() {
+        MatrixSpecification omitted = MatrixSpecification.parse(pairSpec());
+        assertEquals("prism", omitted.backend);
+        assertFalse(omitted.backendDeclared);
+        MatrixSpecification declared = MatrixSpecification.parse(pairSpec().replace("jfr=false", "jfr=false\nbackend=headless"));
+        assertEquals("headless", declared.backend);
+        assertTrue(declared.backendDeclared);
+        assertTrue(MatrixSpecification.plan(declared).contains("backend=headless"));
+        assertEquals("prism", MatrixRunner.resolveBackend(Map.of(), omitted));
+        assertEquals("headless", MatrixRunner.resolveBackend(
+                Map.of("backend-raw", "headless", "backend-supplied", "yes"), omitted));
+        IllegalArgumentException mismatch = assertThrows(IllegalArgumentException.class, () -> MatrixRunner.resolveBackend(
+                Map.of("backend-raw", "prism", "backend-supplied", "yes"), declared));
+        assertTrue(mismatch.getMessage().contains("does not match"));
+        assertTrue(mismatch.getMessage().contains("No server or client was launched"));
+    }
+
+    @Test
+    void declaredHeadlessBackendIsAppliedBeforeASessionStarts(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        FakeSessions sessions = new FakeSessions(project);
+        sessions.means.add("4.000");
+        sessions.means.add("10.000");
+        String spec = pairSpec().replace("jfr=false", "jfr=false\nbackend=headless");
+        ClientBenchmark.Options headless = harness.options.withBackend("headless");
+        MatrixRunner.Outcome outcome = MatrixRunner.run(
+                headless, spec, null, sessions, ExecutionIdentity.capture(headless, MatrixSpecification.parse(spec), spec));
+        assertEquals("completed", outcome.status, Files.readString(outcome.directory.resolve("cells.tsv")));
+        String identity = Files.readString(outcome.directory.resolve("identity.properties"));
+        assertTrue(identity.contains("backend=headless"));
+        assertTrue(identity.contains("windowWidth=854"));
+        assertTrue(identity.contains("fpsLimit=30"));
+        assertTrue(Files.readString(outcome.directory.resolve("plan.properties")).contains("backend=headless"));
+        String manifest = Files.readString(
+                project.resolve("run/benchmarks/sessions").resolve(sessions.sessionIds.get(0)).resolve("client-manifest.properties"));
+        assertTrue(manifest.contains("backend=headless"));
+        assertTrue(manifest.contains("windowWidth=854"));
+        assertTrue(manifest.contains("benchmarkEvidence=true"));
+    }
+
+    @Test
+    void mixedBackendsAreIncompatible() {
+        MatrixSpecification spec = MatrixSpecification.parse(pairSpec());
+        MatrixEvidence.Observation left = observation("a", false, "3.000");
+        MatrixEvidence.Observation right = new MatrixEvidence.Observation(
+                "b", 1, "session", true, "none", "completed", "connected-idle", "off",
+                false, 2L, 5L, "abc", "def", "headless", Map.of("meanMspt", "4.000"));
+        List<MatrixEvidence.PairResult> withheld = MatrixEvidence.pairs(spec, Map.of("a", left, "b", right));
+        assertEquals("incompatible", withheld.get(0).status);
+        assertEquals("backend", withheld.get(0).reason);
     }
 
     @Test
@@ -516,7 +571,7 @@ class MatrixRunnerTest {
         metrics.put("meanMspt", mean);
         return new MatrixEvidence.Observation(
                 cell, 1, "session", true, "none", "completed", "connected-idle", cell.equals("a") ? "on" : "off",
-                jfr, 2L, 5L, gabbroJarSha256, "def", metrics);
+                jfr, 2L, 5L, gabbroJarSha256, "def", "prism", metrics);
     }
 
     private static String explicitSpec(

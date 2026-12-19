@@ -56,8 +56,8 @@ public final class MatrixRunner {
     static int execute(String[] args) throws Exception {
         Map<String, String> values = pairs(args);
         rejectOverrides(values);
-        ClientBenchmark.Options options = ClientBenchmark.Options.parse(args);
-        Path specFile = supplied(values, "matrix") ? resolve(options, required(values, "matrix-raw")) : null;
+        Path projectDir = Path.of(required(values, "project-dir"));
+        Path specFile = supplied(values, "matrix") ? resolveProject(projectDir, required(values, "matrix-raw")) : null;
         String continueId = supplied(values, "matrix-id") ? required(values, "matrix-id-raw") : null;
         if (specFile == null && continueId == null) {
             throw new IllegalArgumentException(
@@ -70,13 +70,18 @@ public final class MatrixRunner {
         String identityText = suppliedText;
         if (identityText == null) {
             requireMatrixId(continueId);
-            Path stored = matrixDir(options, continueId).resolve("specification.matrix");
+            Path stored = projectDir.resolve("run/benchmarks/matrices").resolve(continueId).resolve("specification.matrix");
             if (!Files.isRegularFile(stored)) {
                 throw new IllegalStateException(missingMatrix(continueId));
             }
             identityText = Files.readString(stored, StandardCharsets.UTF_8);
         }
         MatrixSpecification spec = MatrixSpecification.parse(identityText);
+        String resolvedBackend = resolveBackend(values, spec);
+        ClientBenchmark.Options options = ClientBenchmark.Options.parse(withBackend(args, resolvedBackend));
+        if (!resolvedBackend.equals(options.backend)) {
+            throw new IllegalStateException("Resolved backend " + resolvedBackend + " was not applied");
+        }
         ExecutionIdentity identity = ExecutionIdentity.capture(options, spec, identityText);
         Outcome outcome = run(options, suppliedText, continueId, LIVE, identity);
         System.out.println("Matrix " + outcome.status + " " + outcome.matrixId + " " + outcome.directory);
@@ -120,6 +125,7 @@ public final class MatrixRunner {
             identity.requireSame(continueId, storedIdentity);
         }
         MatrixSpecification spec = MatrixSpecification.parse(text);
+        options = applyBackend(options, spec);
         Path lockPath = options.projectDir.resolve("run/benchmarks/benchmark.lock");
         BenchmarkLock lock = BenchmarkLock.acquire(lockPath);
         boolean release = true;
@@ -134,7 +140,7 @@ public final class MatrixRunner {
                 SessionPaths.createFresh(directory.toString());
                 Files.writeString(directory.resolve("specification.matrix"), text, StandardCharsets.UTF_8);
                 writeAtomic(directory.resolve("identity.properties"), identity.text());
-                writeAtomic(directory.resolve("plan.properties"), MatrixSpecification.plan(spec));
+                writeAtomic(directory.resolve("plan.properties"), MatrixSpecification.plan(spec, options.backend));
                 writeAtomic(directory.resolve("state.properties"), state(matrixId, "running", 0, spec));
                 log(directory, "started matrix " + matrixId);
             } else {
@@ -296,6 +302,7 @@ public final class MatrixRunner {
                             judged.measureSeconds,
                             judged.gabbroJarSha256,
                             judged.fixtureHash,
+                            judged.backend,
                             judged.metrics);
                 }
                 writeResult(directory, judged);
@@ -525,6 +532,72 @@ public final class MatrixRunner {
         return value;
     }
 
+    static String resolveBackend(Map<String, String> values, MatrixSpecification spec) {
+        boolean requested = supplied(values, "backend");
+        String gradleBackend = requested ? required(values, "backend-raw") : null;
+        if (gradleBackend != null && !"prism".equals(gradleBackend) && !"headless".equals(gradleBackend)) {
+            throw new IllegalArgumentException("backend must be prism or headless");
+        }
+        if (spec.backendDeclared && requested && !spec.backend.equals(gradleBackend)) {
+            throw new IllegalArgumentException(
+                    "Matrix backend "
+                            + spec.backend
+                            + " does not match gabbro.bench.backend="
+                            + gradleBackend
+                            + ". No server or client was launched.");
+        }
+        if (spec.backendDeclared) {
+            return spec.backend;
+        }
+        return gradleBackend == null ? "prism" : gradleBackend;
+    }
+
+    static ClientBenchmark.Options applyBackend(ClientBenchmark.Options options, MatrixSpecification spec) {
+        if (!spec.backendDeclared) {
+            return options;
+        }
+        if (spec.backend.equals(options.backend)) {
+            return options;
+        }
+        return options.withBackend(spec.backend);
+    }
+
+    private static String[] withBackend(String[] args, String backend) {
+        List<String> rewritten = new ArrayList<>();
+        boolean replacedRaw = false;
+        boolean replacedSupplied = false;
+        for (int index = 0; index < args.length; index += 2) {
+            String name = args[index];
+            String value = args[index + 1];
+            if ("--backend-raw".equals(name)) {
+                rewritten.add(name);
+                rewritten.add(backend);
+                replacedRaw = true;
+            } else if ("--backend-supplied".equals(name)) {
+                rewritten.add(name);
+                rewritten.add("yes");
+                replacedSupplied = true;
+            } else {
+                rewritten.add(name);
+                rewritten.add(value);
+            }
+        }
+        if (!replacedRaw) {
+            rewritten.add("--backend-raw");
+            rewritten.add(backend);
+        }
+        if (!replacedSupplied) {
+            rewritten.add("--backend-supplied");
+            rewritten.add("yes");
+        }
+        return rewritten.toArray(String[]::new);
+    }
+
+    private static Path resolveProject(Path projectDir, String raw) {
+        Path path = Path.of(raw);
+        return path.isAbsolute() ? path : projectDir.resolve(path);
+    }
+
     private static Path resolve(ClientBenchmark.Options options, String raw) {
         Path path = Path.of(raw);
         return path.isAbsolute() ? path : options.projectDir.resolve(path);
@@ -605,6 +678,10 @@ final class ExecutionIdentity {
             "warmupSeconds",
             "measureSeconds",
             "jfr",
+            "backend",
+            "windowWidth",
+            "windowHeight",
+            "fpsLimit",
             "comparisonMode");
 
     private final Map<String, String> fields;
@@ -656,6 +733,10 @@ final class ExecutionIdentity {
         fields.put("warmupSeconds", Long.toString(spec.warmupSeconds));
         fields.put("measureSeconds", Long.toString(spec.measureSeconds));
         fields.put("jfr", Boolean.toString(spec.jfr));
+        fields.put("backend", options.backend);
+        fields.put("windowWidth", "854");
+        fields.put("windowHeight", "480");
+        fields.put("fpsLimit", "30");
         fields.put("comparisonMode", spec.crossArtifact() ? "cross-artifact" : "same-artifact");
         return new ExecutionIdentity(fields);
     }

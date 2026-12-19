@@ -110,4 +110,18 @@ abstract class HeadlessMouseMixin {
             callback.setReturnValue(value);
         }
     }
+
+    @Inject(method = "getDWheel()I", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$getDWheel_19581c(CallbackInfoReturnable<Integer> callback) {
+        if (HeadlessMode.enabled()) {
+            callback.setReturnValue(0);
+        }
+    }
+
+    @Inject(method = "getPrivilegedBoolean(Ljava/lang/String;)Z", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gabbro$getPrivilegedBoolean_f65e9d(java.lang.String a0, CallbackInfoReturnable<Boolean> callback) {
+        if (HeadlessMode.enabled()) {
+            callback.setReturnValue(false);
+        }
+    }
 }
