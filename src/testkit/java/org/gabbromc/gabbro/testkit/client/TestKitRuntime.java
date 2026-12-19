@@ -51,6 +51,7 @@ public final class TestKitRuntime {
     private static int digX = Integer.MIN_VALUE;
     private static int digY = Integer.MIN_VALUE;
     private static int digZ = Integer.MIN_VALUE;
+    private static boolean holdingDig;
     private static int loggedWaypoint = Integer.MIN_VALUE;
     private static float loggedTurn;
 
@@ -99,6 +100,7 @@ public final class TestKitRuntime {
         if (current != gameThread) {
             return;
         }
+        holdingDig = false;
         if (exitDelay >= 0) {
             if (exitDelay == 0) {
                 minecraft.shutdown();
@@ -174,13 +176,19 @@ public final class TestKitRuntime {
                 && step.phase != WorkloadMachine.Phase.EXITING;
         movement = new Movement(active, step.moving ? 1F : 0F, step.yaw);
         if (step.phase == WorkloadMachine.Phase.PREPARING) {
-            if (digEmbedded(minecraft, minecraft.thePlayer)) {
+            holdingDig = digEmbedded(minecraft, minecraft.thePlayer)
+                    || digAhead(minecraft, minecraft.thePlayer, step.yaw);
+            if (!holdingDig) {
+                digX = Integer.MIN_VALUE;
+            } else {
                 machine.forgiveStall();
             }
             prepareTicks++;
             if (prepareTicks % 20 == 0) {
                 send("PROGRESS", sample, prepareTicks, step.fields);
             }
+        } else {
+            holdingDig = false;
         }
         if (step.report != null) {
             send(step.report, sample, step.ticks, step.fields);
@@ -194,6 +202,10 @@ public final class TestKitRuntime {
 
     public static Movement movement() {
         return movement;
+    }
+
+    public static boolean holdingDig() {
+        return holdingDig;
     }
 
     private static void noteSteering(WorkloadMachine.Step step) {
@@ -290,14 +302,55 @@ public final class TestKitRuntime {
         if (player == null || minecraft.playerController == null) {
             return false;
         }
-        int x = (int) Math.floor(player.x);
-        int y = (int) Math.floor(player.y + 0.05D);
-        int z = (int) Math.floor(player.z);
-        boolean embedded = dig(minecraft, x, y, z) || dig(minecraft, x, y + 1, z);
-        if (!embedded) {
-            digX = Integer.MIN_VALUE;
+        int minX = (int) Math.floor(player.bb.minX);
+        int maxX = (int) Math.floor(player.bb.maxX - 1.0E-6D);
+        int minY = (int) Math.floor(player.bb.minY);
+        int maxY = (int) Math.floor(player.bb.maxY - 1.0E-6D);
+        int minZ = (int) Math.floor(player.bb.minZ);
+        int maxZ = (int) Math.floor(player.bb.maxZ - 1.0E-6D);
+        if (collidable(minecraft, digX, digY, digZ)
+                && digX >= minX && digX <= maxX
+                && digY >= minY && digY <= maxY
+                && digZ >= minZ && digZ <= maxZ
+                && dig(minecraft, digX, digY, digZ)) {
+            return true;
         }
-        return embedded;
+        for (int y = minY; y <= maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (dig(minecraft, x, y, z)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean digAhead(Minecraft minecraft, PlayerLocal player, float yaw) {
+        if (player == null || minecraft.playerController == null) {
+            return false;
+        }
+        double radians = Math.toRadians(yaw);
+        double ahead = 0.55D;
+        int x = (int) Math.floor(player.x + (-Math.sin(radians) * ahead));
+        int y = (int) Math.floor(player.y + 0.05D);
+        int z = (int) Math.floor(player.z + (Math.cos(radians) * ahead));
+        boolean feet = collidable(minecraft, x, y, z);
+        boolean head = collidable(minecraft, x, y + 1, z);
+        boolean above = collidable(minecraft, x, y + 2, z);
+        if (feet && !head && !above) {
+            return false;
+        }
+        return dig(minecraft, x, y, z) || dig(minecraft, x, y + 1, z);
+    }
+
+    private static boolean collidable(Minecraft minecraft, int x, int y, int z) {
+        if (x == Integer.MIN_VALUE) {
+            return false;
+        }
+        Block<?> block = minecraft.thePlayer.world.getBlockType(new TilePos(x, y, z));
+        return block != null && block.isCollidable();
     }
 
     private static boolean dig(Minecraft minecraft, int x, int y, int z) {

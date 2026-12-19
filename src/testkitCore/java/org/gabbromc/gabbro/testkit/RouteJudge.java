@@ -63,7 +63,9 @@ public final class RouteJudge {
         }
         Waypoint target = waypoints.get(0);
         double remaining = PlayerSample.horizontal(sample.x, sample.z, target.centerX(), target.centerZ());
-        boolean slow = previous != null && step(sample) < 0.05D;
+        boolean slow = previous != null
+                && step(sample) < 0.05D
+                && Math.abs(sample.y - previous.y) < 0.05D;
         if (remaining <= ARRIVE) {
             holding = true;
         } else if (remaining > IDLE_LIMIT || (holding && slow && remaining > ARRIVE)) {

@@ -42,6 +42,25 @@ class TestKitCoreTest {
     }
 
     @Test
+    void approachDoesNotSettleWhileThePlayerIsStillFalling() {
+        RouteJudge route = idleRoute();
+        route.approach(new PlayerSample(-8.5D, 134.0D, 48.5D, 0));
+        RouteJudge.Decision falling = null;
+        double y = 134.0D;
+        for (int tick = 0; tick < RouteJudge.SETTLED_TICKS + 2; tick++) {
+            y -= 0.4D;
+            falling = route.approach(new PlayerSample(-8.5D, y, 48.5D, 0));
+        }
+        assertFalse(falling.settled);
+        RouteJudge.Decision settled = null;
+        PlayerSample landed = new PlayerSample(-8.5D, y, 48.5D, 0);
+        for (int tick = 0; tick < RouteJudge.SETTLED_TICKS + 1; tick++) {
+            settled = route.approach(landed);
+        }
+        assertTrue(settled.settled);
+    }
+
+    @Test
     void walkAdvancesAndCountsALap() {
         RouteJudge route = neighborhood();
         settle(route);
