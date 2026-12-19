@@ -13,7 +13,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.player.PlayerLocal;
 import net.minecraft.client.gui.ScreenConnectFailed;
+import net.minecraft.client.gui.ScreenMainMenu;
 import net.minecraft.client.gui.ScreenPause;
+import net.minecraft.client.gui.error.ScreenBadJavaArch;
+import net.minecraft.client.gui.error.ScreenMissingMinecraft;
 import net.minecraft.client.option.GameSettings;
 import net.minecraft.client.world.WorldClientMP;
 import net.minecraft.core.block.Block;
@@ -323,6 +326,20 @@ public final class TestKitRuntime {
             reportFailure(sample(minecraft), "connection");
             return false;
         }
+        if (minecraft.currentScreen instanceof ScreenMissingMinecraft) {
+            reportFailure(sampleOrOrigin(minecraft), "missing-minecraft");
+            return false;
+        }
+        if (minecraft.currentScreen instanceof ScreenBadJavaArch) {
+            reportFailure(sampleOrOrigin(minecraft), "java-arch");
+            return false;
+        }
+        if (!readySent
+                && minecraft.thePlayer == null
+                && minecraft.currentScreen instanceof ScreenMainMenu) {
+            reportFailure(sampleOrOrigin(minecraft), "menu");
+            return false;
+        }
         if (minecraft.currentScreen != null) {
             return false;
         }
@@ -336,6 +353,13 @@ public final class TestKitRuntime {
         PlayerLocal player = minecraft.thePlayer;
         int dimension = minecraft.currentWorld == null ? Integer.MIN_VALUE : minecraft.currentWorld.dimension.id;
         return new PlayerSample(player.x, player.y, player.z, dimension);
+    }
+
+    private static PlayerSample sampleOrOrigin(Minecraft minecraft) {
+        if (minecraft.thePlayer == null) {
+            return lastSample == null ? new PlayerSample(0D, 0D, 0D, 0) : lastSample;
+        }
+        return sample(minecraft);
     }
 
     private static void reportFailure(PlayerSample sample, String reason) {

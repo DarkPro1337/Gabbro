@@ -363,7 +363,7 @@ val verifyGabbroJar = tasks.register("verifyGabbroJar") {
 
 val verifyClient = tasks.register("verifyClient") {
     group = "verification"
-    description = "Checks the local BTA client JAR and the official client instance zip. It does not download them."
+    description = "Checks the local BTA client JAR, the Minecraft b1.7.3 client JAR, and the official client instance zip. It does not download them."
     inputs.file(clientLockFile)
     doLast {
         val properties = loadProperties(clientLockFile.asFile)
@@ -394,7 +394,25 @@ val verifyClient = tasks.register("verifyClient") {
             throw GradleException("Client instance zip size ${zip.length()} does not match client.lock size $expectedZipSize")
         }
         requireHash(zip, requireProperty(properties, "instance-zip-sha256"), "BTA client instance zip")
-        logger.lifecycle("Verified BTA client ${requireProperty(properties, "version")} and instance zip")
+        val minecraft = layout.projectDirectory.file(requireProperty(properties, "minecraft-path")).asFile
+        if (!minecraft.isFile) {
+            throw GradleException(
+                "Minecraft b1.7.3 client JAR not found at ${minecraft.absolutePath}. Copy the verified Mojang client there. This build does not download it.",
+            )
+        }
+        val expectedMinecraftSize = requireProperty(properties, "minecraft-size").toLong()
+        if (minecraft.length() != expectedMinecraftSize) {
+            throw GradleException(
+                "Minecraft client JAR size ${minecraft.length()} does not match client.lock size $expectedMinecraftSize",
+            )
+        }
+        val minecraftSha1 = sha1(minecraft)
+        val expectedMinecraftSha1 = requireProperty(properties, "minecraft-sha1").lowercase()
+        if (minecraftSha1 != expectedMinecraftSha1) {
+            throw GradleException("Minecraft client JAR SHA-1 $minecraftSha1 does not match $expectedMinecraftSha1")
+        }
+        requireHash(minecraft, requireProperty(properties, "minecraft-sha256"), "Minecraft b1.7.3 client JAR")
+        logger.lifecycle("Verified BTA client ${requireProperty(properties, "version")}, Minecraft b1.7.3, and instance zip")
     }
 }
 
@@ -966,6 +984,61 @@ tasks.register<JavaExec>("clientBenchmark") {
                 arguments += supplied.first
                 arguments += "--$argument-supplied"
                 arguments += supplied.second
+            }
+            return arguments
+        }
+    })
+}
+
+tasks.register<JavaExec>("headlessClientBenchmark") {
+    group = "gabbro"
+    description = "Runs one TestKit session with the direct headless BTA client backend."
+    dependsOn(verifyBabric, verifyClient, gabbroJar, testkitJar, "compileHarnessJava")
+    classpath = harnessSource.runtimeClasspath
+    mainClass.set("org.gabbromc.gabbro.harness.bench.ClientBenchmark")
+    workingDir = rootDir
+    javaLauncher.set(serverLauncher)
+    outputs.upToDateWhen { false }
+    argumentProviders.add(object : CommandLineArgumentProvider {
+        override fun asArguments(): Iterable<String> {
+            rejectConsistencyDiagnostic()
+            val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+            val gabbro = gabbroJar.get().archiveFile.get().asFile
+            val testkit = testkitJar.get().archiveFile.get().asFile
+            val defaultClientJava = file("/usr/lib/jvm/temurin-17-jdk-amd64/bin/java")
+            val arguments = mutableListOf(
+                "--project-dir", rootDir.absolutePath,
+                "--java", javaExecutable.absolutePath,
+                "--upstream-jar", upstreamJar.asFile.absolutePath,
+                "--babric-zip", babricZip.asFile.absolutePath,
+                "--gabbro-jar", gabbro.absolutePath,
+                "--testkit-jar", testkit.absolutePath,
+                "--client-jar", clientJar.asFile.absolutePath,
+                "--instance-zip", clientInstanceZip.asFile.absolutePath,
+                "--backend-raw", "headless",
+                "--backend-supplied", "yes",
+            )
+            for ((property, argument) in listOf(
+                "workload" to "workload",
+                "warmup" to "warmup",
+                "measure" to "measure",
+                "runs" to "runs",
+                "jfr" to "jfr",
+                "serverProperties" to "server-properties",
+                "clientJava" to "client-java",
+            )) {
+                val supplied = suppliedProperty("gabbro.bench.$property")
+                if (property == "clientJava" && supplied.second == "no" && defaultClientJava.isFile) {
+                    arguments += "--client-java-raw"
+                    arguments += defaultClientJava.absolutePath
+                    arguments += "--client-java-supplied"
+                    arguments += "yes"
+                } else {
+                    arguments += "--$argument-raw"
+                    arguments += supplied.first
+                    arguments += "--$argument-supplied"
+                    arguments += supplied.second
+                }
             }
             return arguments
         }
