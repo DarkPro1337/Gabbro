@@ -76,6 +76,24 @@ class MatrixRunnerTest {
         assertTrue(manifest.contains("backend=headless"));
         assertTrue(manifest.contains("windowWidth=854"));
         assertTrue(manifest.contains("benchmarkEvidence=true"));
+        assertTrue(identity.contains("minecraftJarSha256="));
+        assertTrue(identity.contains("gameJarSha256="));
+        assertTrue(manifest.contains("gameJarSha256="));
+    }
+
+    @Test
+    void headlessAcceptanceRejectsMissingNativeEvidence(@TempDir Path project) throws Exception {
+        Harness harness = Harness.open(project);
+        FakeSessions sessions = new FakeSessions(project);
+        sessions.dropNativeMaps = true;
+        sessions.means.add("4.000");
+        sessions.means.add("10.000");
+        String spec = pairSpec().replace("jfr=false", "jfr=false\nbackend=headless");
+        ClientBenchmark.Options headless = harness.options.withBackend("headless");
+        MatrixRunner.Outcome outcome = MatrixRunner.run(
+                headless, spec, null, sessions, ExecutionIdentity.capture(headless, MatrixSpecification.parse(spec), spec));
+        assertEquals("incomplete", outcome.status);
+        assertTrue(Files.readString(outcome.directory.resolve("cells.tsv")).contains("headless-native"));
     }
 
     @Test
@@ -722,6 +740,10 @@ class MatrixRunnerTest {
             for (String name : List.of("upstream.jar", "babric.zip", "gabbro.jar", "testkit.jar", "client.jar", "instance.zip", "prism.exe")) {
                 Files.writeString(project.resolve("inputs").resolve(name), name, StandardCharsets.UTF_8);
             }
+            Files.createDirectories(project.resolve("upstream/jars"));
+            Files.writeString(project.resolve("upstream/jars/minecraft.b1.7.3.client.jar"), "vanilla", StandardCharsets.UTF_8);
+            Files.createDirectories(project.resolve("run/headless/game"));
+            Files.writeString(project.resolve("run/headless/game/bta-8.0.1.jar"), "merged", StandardCharsets.UTF_8);
             Path level = project.resolve("run/benchmarks/fixtures").resolve(ClientBenchmark.FIXTURE).resolve("baseline/level.dat");
             Files.createDirectories(level.getParent());
             Files.writeString(level, "fixture", StandardCharsets.UTF_8);
@@ -785,6 +807,7 @@ class MatrixRunnerTest {
         final AtomicInteger calls = new AtomicInteger();
         final AtomicInteger lockObserved = new AtomicInteger();
         Path checkLock;
+        boolean dropNativeMaps;
 
         FakeSessions(Path project) {
             this.project = project;
@@ -889,12 +912,41 @@ class MatrixRunnerTest {
                     "window scope=measurement-window pauses=1 totalPauseMs=1.000 maxPauseMs=1.000\n",
                     StandardCharsets.UTF_8);
             Files.writeString(allocation.sessionDir.resolve("run-1/progress.txt"), progress(movement, mode), StandardCharsets.UTF_8);
+            Files.writeString(
+                    allocation.sessionDir.resolve("run-1/preparation.properties"),
+                    "prepared=true\npreparedY=128.000\ncompletedY=128.000\ndigAttempts=0\ndigConfirmed=0\n",
+                    StandardCharsets.UTF_8);
+            if (options.headless()) {
+                writeHeadlessEvidence(allocation.sessionDir.resolve("run-1"));
+                if (dropNativeMaps) {
+                    Files.deleteIfExists(allocation.sessionDir.resolve("run-1/client-native-maps.txt"));
+                }
+            }
             Files.writeString(allocation.sessionDir.resolve("status.txt"), status + "\n", StandardCharsets.UTF_8);
+        }
+
+        private static void writeHeadlessEvidence(Path work) throws Exception {
+            Files.createDirectories(work.resolve("client/logs"));
+            Files.writeString(
+                    work.resolve("client/logs/latest.log"),
+                    "GABBRO_TESTKIT_HEADLESS_WINDOW class=org.gabbromc.gabbro.testkit.client.headless.HeadlessGameWindow handle=1\n",
+                    StandardCharsets.UTF_8);
+            StringBuilder maps = new StringBuilder();
+            for (String phase : HeadlessNativeMaps.phases()) {
+                maps.append("phase=").append(phase).append('\n')
+                        .append("pid=1\n")
+                        .append("inspection=ok\n")
+                        .append("displaySockets=none\n")
+                        .append("displayEnvironment=none\n")
+                        .append("softwareRasterizer=false\n\n");
+            }
+            Files.writeString(work.resolve("client-native-maps.txt"), maps.toString(), StandardCharsets.UTF_8);
         }
 
         private static String progress(boolean movement, String mode) {
             if (!movement) {
-                return "PROGRESS deviation=0 turn=0.000 lap=0 distance=1.537 waypoint=0 yaw=90.000 "
+                return "PREPARED x=-8.500 y=128.000 z=48.500 dimension=0 ticks=10\n"
+                        + "PROGRESS deviation=0 turn=0.000 lap=0 distance=1.537 waypoint=0 yaw=90.000 "
                         + "x=-1.000 y=128.000 z=55.000 dimension=0 ticks=20\n"
                         + "COMPLETED distance=1.000 waypoint=0 turn=0.000 yaw=90.000 lap=0 "
                         + "x=-8.500 y=128.000 z=48.500 dimension=0 ticks=40\n"
@@ -905,6 +957,7 @@ class MatrixRunnerTest {
                     ? "FAILED reason=bounds x=1.000 y=64.000 z=1.000 dimension=0 ticks=5\n"
                     : "";
             return fence
+                    + "PREPARED x=-8.500 y=144.000 z=48.500 dimension=0 ticks=10\n"
                     + "PROGRESS lap=0 turn=0.000 deviation=0 yaw=-70.000 waypoint=0 distance=1.701 "
                     + "x=-15.000 y=144.000 z=45.000 dimension=0 ticks=20\n"
                     + "MOVING lap=0 turn=15.000 deviation=0 yaw=-55.000 waypoint=1 distance=2.000 "

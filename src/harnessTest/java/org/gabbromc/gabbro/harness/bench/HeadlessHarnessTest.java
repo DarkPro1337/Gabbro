@@ -103,8 +103,15 @@ class HeadlessHarnessTest {
         String controller = Files.readString(Path.of(
                 "src/testkit/java/org/gabbromc/gabbro/testkit/client/mixin/PlayerControllerMixin.java"));
         assertTrue(mixins.contains("\"PlayerControllerMixin\""));
+        assertTrue(mixins.contains("HeadlessMixinPlugin"));
         assertTrue(controller.contains("stopDestroyBlock()V"));
         assertTrue(controller.contains("require = 1"));
+        assertTrue(org.gabbromc.gabbro.testkit.HeadlessMixins.apply(
+                "org.gabbromc.gabbro.testkit.client.mixin.PlayerControllerMixin", false));
+        assertFalse(org.gabbromc.gabbro.testkit.HeadlessMixins.apply(
+                "org.gabbromc.gabbro.testkit.client.mixin.HeadlessGlfwMixin", false));
+        assertTrue(org.gabbromc.gabbro.testkit.HeadlessMixins.apply(
+                "org.gabbromc.gabbro.testkit.client.mixin.HeadlessGlfwMixin", true));
     }
 
     @Test
@@ -113,6 +120,7 @@ class HeadlessHarnessTest {
                 12L, Set.of("libglfw.so", "liblwjgl.so"), Set.of(), Set.of());
         assertEquals("", HeadlessNativeMaps.problem(clean));
         assertTrue(HeadlessNativeMaps.render("ready", clean).contains("glfwMapped=true"));
+        assertTrue(HeadlessNativeMaps.render("ready", clean).contains("inspection=ok"));
         HeadlessNativeMaps.Snapshot display = new HeadlessNativeMaps.Snapshot(
                 12L, Set.of("libGL.so"), Set.of("/tmp/.X11-unix/X0"), Set.of());
         assertTrue(HeadlessNativeMaps.problem(display).contains("display socket"));
@@ -124,6 +132,60 @@ class HeadlessHarnessTest {
         assertTrue(HeadlessNativeMaps.problem(raster).contains("software rasterizer"));
         assertEquals("headless-native: client pid is missing", HeadlessNativeMaps.problem(
                 new HeadlessNativeMaps.Snapshot(0L, Set.of(), Set.of(), Set.of())));
+        HeadlessNativeMaps.Snapshot unavailable = HeadlessNativeMaps.Snapshot.unavailable(12L, "maps file is missing");
+        assertTrue(HeadlessNativeMaps.problem(unavailable).contains("inspection unavailable"));
+        assertTrue(HeadlessNativeMaps.supportedPlatform("Linux", "amd64"));
+        assertFalse(HeadlessNativeMaps.supportedPlatform("Windows 11", "amd64"));
+        assertFalse(HeadlessNativeMaps.supportedPlatform("Linux", "aarch64"));
+    }
+
+    @Test
+    void missingProcFilesAreUnavailableInspection(@TempDir Path proc) throws Exception {
+        Path process = proc.resolve("12");
+        Files.createDirectories(process);
+        HeadlessNativeMaps.Snapshot snapshot = HeadlessNativeMaps.capture(proc, 12L);
+        assertFalse(snapshot.inspectionOk);
+        assertTrue(HeadlessNativeMaps.problem(snapshot).contains("inspection unavailable"));
+        Files.writeString(process.resolve("maps"), "7f00-7f01 r-xp 00000000 00:00 0 /usr/lib/liblwjgl.so\n");
+        snapshot = HeadlessNativeMaps.capture(proc, 12L);
+        assertFalse(snapshot.inspectionOk);
+        Files.createDirectories(process.resolve("fd"));
+        snapshot = HeadlessNativeMaps.capture(proc, 12L);
+        assertFalse(snapshot.inspectionOk);
+        Files.writeString(process.resolve("environ"), "PATH=/usr/bin\0");
+        Files.createDirectories(proc.resolve("net"));
+        Files.writeString(
+                proc.resolve("net").resolve("unix"),
+                "Num RefCount Protocol Flags Type St Inode Path\n");
+        snapshot = HeadlessNativeMaps.capture(proc, 12L);
+        assertTrue(snapshot.inspectionOk);
+        assertEquals("", HeadlessNativeMaps.problem(snapshot));
+    }
+
+    @Test
+    void unixSocketInodesResolveToDisplayPaths() {
+        Map<String, String> table = HeadlessNativeMaps.parseUnixTable(
+                """
+                Num RefCount Protocol Flags Type St Inode Path
+                0000000000000000: 00000002 00000000 00010000 0001 01 4242 /tmp/.X11-unix/X0
+                0000000000000000: 00000003 00000000 00010000 0001 01 4343 /run/user/1000/wayland-0
+                0000000000000000: 00000003 00000000 00010000 0001 01 4444 /tmp/other.sock
+                """);
+        assertEquals("/tmp/.X11-unix/X0", table.get("4242"));
+        assertTrue(HeadlessNativeMaps.displayPath(table.get("4242")));
+        assertTrue(HeadlessNativeMaps.displayPath(table.get("4343")));
+        assertFalse(HeadlessNativeMaps.displayPath(table.get("4444")));
+        assertEquals("4242", HeadlessNativeMaps.socketInode("socket:[4242]"));
+        assertEquals(null, HeadlessNativeMaps.socketInode("pipe:[1]"));
+    }
+
+    @Test
+    void liveProcessInspectionSucceedsOnLinux() {
+        if (!HeadlessNativeMaps.supportedPlatform(System.getProperty("os.name"), System.getProperty("os.arch"))) {
+            return;
+        }
+        HeadlessNativeMaps.Snapshot snapshot = HeadlessNativeMaps.capture(ProcessHandle.current().pid());
+        assertTrue(snapshot.inspectionOk, snapshot.inspectionProblem);
     }
 
     @Test
@@ -144,15 +206,17 @@ class HeadlessHarnessTest {
                 "GABBRO_TESTKIT_HEADLESS_WINDOW class=org.gabbromc.gabbro.testkit.client.headless.HeadlessGameWindow handle=1\n");
         Files.writeString(workDir.resolve("client-native-maps.txt"), "phase=startup\n");
         assertEquals("headless-native", HeadlessClientLaunch.evidenceProblem(workDir));
-        StringBuilder maps = new StringBuilder();
-        for (String phase : HeadlessNativeMaps.phases()) {
-            maps.append("phase=").append(phase).append('\n')
-                    .append("displaySockets=none\n")
-                    .append("displayEnvironment=none\n")
-                    .append("softwareRasterizer=false\n\n");
-        }
-        Files.writeString(workDir.resolve("client-native-maps.txt"), maps.toString());
+        Files.writeString(workDir.resolve("client-native-maps.txt"), cleanMaps());
         assertEquals("", HeadlessClientLaunch.evidenceProblem(workDir));
+        Files.writeString(workDir.resolve("client-native-maps.txt"), cleanMaps().replace("inspection=ok", "inspection=unavailable"));
+        assertEquals("headless-native", HeadlessClientLaunch.evidenceProblem(workDir));
+        String mixed = cleanMaps().replaceFirst(
+                "phase=startup\npid=1\ninspection=ok\ndisplaySockets=none",
+                "phase=startup\npid=1\ninspection=ok\ndisplaySockets=/tmp/.X11-unix/X0");
+        Files.writeString(workDir.resolve("client-native-maps.txt"), mixed);
+        assertEquals("headless-native", HeadlessClientLaunch.evidenceProblem(workDir));
+        Files.writeString(workDir.resolve("client-native-maps.txt"), cleanMaps().replace("displaySockets=none\n", ""));
+        assertEquals("headless-native", HeadlessClientLaunch.evidenceProblem(workDir));
         Files.writeString(
                 HeadlessClientLaunch.clientLog(workDir),
                 "GABBRO_TESTKIT_HEADLESS_WINDOW class=org.gabbromc.gabbro.testkit.client.headless.HeadlessGameWindow handle=1\n"
@@ -171,6 +235,25 @@ class HeadlessHarnessTest {
                 IllegalStateException.class, () -> HeadlessLibraries.mergeGameJar(merged, vanilla, overlay));
         assertTrue(mismatch.getMessage().contains("does not match client.lock"));
         assertFalse(Files.exists(merged));
+    }
+
+    @Test
+    void corruptedCachedGameJarIsRejectedAndRebuilt(@TempDir Path workDir) throws Exception {
+        Path vanilla = workDir.resolve("vanilla.jar");
+        Path overlay = workDir.resolve("overlay.jar");
+        Path merged = workDir.resolve("merged.jar");
+        writeJar(vanilla, Map.of("a.class", "vanilla"));
+        writeJar(overlay, Map.of("a.class", "bta"));
+        HeadlessGameJar.publish(vanilla, overlay, merged);
+        assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
+        String first = HeadlessGameJar.gameJarSha256(merged);
+        HeadlessGameJar.publish(vanilla, overlay, workDir.resolve("merged-again.jar"));
+        assertEquals(first, HeadlessGameJar.gameJarSha256(workDir.resolve("merged-again.jar")));
+        Files.writeString(merged, "corrupted");
+        assertFalse(HeadlessGameJar.current(merged, vanilla, overlay));
+        HeadlessGameJar.publish(vanilla, overlay, merged);
+        assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
+        assertEquals(first, HeadlessGameJar.gameJarSha256(merged));
     }
 
     @Test
@@ -269,6 +352,19 @@ class HeadlessHarnessTest {
 
     private static String classpath() {
         return System.getProperty("java.class.path");
+    }
+
+    private static String cleanMaps() {
+        StringBuilder maps = new StringBuilder();
+        for (String phase : HeadlessNativeMaps.phases()) {
+            maps.append("phase=").append(phase).append('\n')
+                    .append("pid=1\n")
+                    .append("inspection=ok\n")
+                    .append("displaySockets=none\n")
+                    .append("displayEnvironment=none\n")
+                    .append("softwareRasterizer=false\n\n");
+        }
+        return maps.toString();
     }
 
     private static void writeJar(Path jar, Map<String, String> entries) throws Exception {

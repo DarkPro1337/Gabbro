@@ -327,6 +327,57 @@ class TestKitCoreTest {
         return new RouteJudge(List.of(new Waypoint(-9, 48)), FENCE, 0, false);
     }
 
+    @Test
+    void preparationDigDistinguishesCollisionBreakabilityAndConfirmedChange() {
+        assertFalse(PreparationDig.aheadAllowed(false));
+        assertTrue(PreparationDig.aheadAllowed(true));
+        assertTrue(PreparationDig.jumpableStep(true, false, false));
+        assertFalse(PreparationDig.jumpableStep(true, true, false));
+        assertTrue(PreparationDig.blockingGeometry(true, true));
+        assertFalse(PreparationDig.blocking(true, true, false));
+        assertTrue(PreparationDig.blocking(true, true, true));
+        assertFalse(PreparationDig.breakable(false, 1.5F));
+        assertFalse(PreparationDig.breakable(true, -1F));
+        assertTrue(PreparationDig.shouldAttempt(true, true));
+        assertFalse(PreparationDig.shouldAttempt(true, false));
+        assertTrue(PreparationDig.confirmedChange(true, false));
+        assertFalse(PreparationDig.confirmedChange(true, true));
+    }
+
+    @Test
+    void preparationEvidenceRequiresPreparedAndIdleSettlement() {
+        String idle = "PREPARED x=-8.500 y=128.000 z=48.500 dimension=0 ticks=10\n"
+                + "COMPLETED x=-8.500 y=128.000 z=48.500 dimension=0 ticks=40\n";
+        assertEquals("", PreparationEvidence.problem(idle, "connected-idle"));
+        assertEquals("preparation-missing", PreparationEvidence.problem(
+                "COMPLETED x=-8.500 y=128.000 z=48.500 dimension=0 ticks=40\n", "connected-idle"));
+        assertEquals("preparation-unsettled", PreparationEvidence.problem(
+                "PREPARED x=-8.500 y=128.000 z=48.500 dimension=0 ticks=10\n"
+                        + "COMPLETED x=-8.500 y=120.000 z=48.500 dimension=0 ticks=40\n",
+                "connected-idle"));
+        assertEquals("", PreparationEvidence.propertiesProblem("prepared=true\npreparedY=128.000\n"));
+        assertEquals("preparation-missing", PreparationEvidence.propertiesProblem(""));
+    }
+
+    @Test
+    void startupScreensFailBeforeAPlayerExists() {
+        assertEquals("missing-minecraft", StartupScreens.failure(
+                "net.minecraft.client.gui.error.ScreenMissingMinecraft", false, false));
+        assertEquals("java-arch", StartupScreens.failure(
+                "net.minecraft.client.gui.error.ScreenBadJavaArch", false, false));
+        assertEquals("menu", StartupScreens.failure("net.minecraft.client.gui.ScreenMainMenu", false, false));
+        assertEquals("", StartupScreens.failure("net.minecraft.client.gui.ScreenMainMenu", true, false));
+        assertEquals("connection", StartupScreens.failure(
+                "net.minecraft.client.gui.ScreenConnectFailed", false, false));
+    }
+
+    @Test
+    void headlessMixinsStayOffUnlessHeadlessIsEnabled() {
+        assertTrue(HeadlessMixins.apply("org.gabbromc.gabbro.testkit.client.mixin.PlayerControllerMixin", false));
+        assertFalse(HeadlessMixins.apply("org.gabbromc.gabbro.testkit.client.mixin.HeadlessMinecraftMixin", false));
+        assertTrue(HeadlessMixins.apply("org.gabbromc.gabbro.testkit.client.mixin.HeadlessMinecraftMixin", true));
+    }
+
     private static RouteJudge neighborhood() {
         WorkloadCatalog.Workload workload = WorkloadCatalog.require("spawn-neighborhood");
         return new RouteJudge(workload.waypoints, workload.bounds, 0, true);
