@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "org.gabbromc.gabbro.testkit.client.mixin",
+  "plugin": "org.gabbromc.gabbro.testkit.client.mixin.HeadlessMixinPlugin",
   "compatibilityLevel": "JAVA_17",
   "client": [
     "EntityMixin",

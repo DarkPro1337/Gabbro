@@ -121,6 +121,7 @@ dependencies {
     "testkitCompileOnly"(libs.sponge.mixin) {
         isTransitive = false
     }
+    "testkitCompileOnly"(libs.asm.tree)
     "testkitCompileOnly"(libs.slf4j.api)
 }
 
@@ -363,7 +364,7 @@ val verifyGabbroJar = tasks.register("verifyGabbroJar") {
 
 val verifyClient = tasks.register("verifyClient") {
     group = "verification"
-    description = "Checks the local BTA client JAR, the Minecraft b1.7.3 client JAR, and the official client instance zip. It does not download them."
+    description = "Checks the local BTA client JAR and the official client instance zip. It does not download them."
     inputs.file(clientLockFile)
     doLast {
         val properties = loadProperties(clientLockFile.asFile)
@@ -394,6 +395,16 @@ val verifyClient = tasks.register("verifyClient") {
             throw GradleException("Client instance zip size ${zip.length()} does not match client.lock size $expectedZipSize")
         }
         requireHash(zip, requireProperty(properties, "instance-zip-sha256"), "BTA client instance zip")
+        logger.lifecycle("Verified BTA client ${requireProperty(properties, "version")} and instance zip")
+    }
+}
+
+val verifyHeadlessClient = tasks.register("verifyHeadlessClient") {
+    group = "verification"
+    description = "Checks the Minecraft b1.7.3 client JAR required to merge the headless game JAR. It does not download it."
+    inputs.file(clientLockFile)
+    doLast {
+        val properties = loadProperties(clientLockFile.asFile)
         val minecraft = layout.projectDirectory.file(requireProperty(properties, "minecraft-path")).asFile
         if (!minecraft.isFile) {
             throw GradleException(
@@ -412,7 +423,7 @@ val verifyClient = tasks.register("verifyClient") {
             throw GradleException("Minecraft client JAR SHA-1 $minecraftSha1 does not match $expectedMinecraftSha1")
         }
         requireHash(minecraft, requireProperty(properties, "minecraft-sha256"), "Minecraft b1.7.3 client JAR")
-        logger.lifecycle("Verified BTA client ${requireProperty(properties, "version")}, Minecraft b1.7.3, and instance zip")
+        logger.lifecycle("Verified Minecraft b1.7.3 client JAR")
     }
 }
 
@@ -440,7 +451,7 @@ val harnessTestTask = tasks.register<Test>("harnessTest") {
 val verifyHeadlessMixins = tasks.register<JavaExec>("verifyHeadlessMixins") {
     group = "verification"
     description = "Checks headless mixin targets against the pinned BTA client and LWJGL jars."
-    dependsOn(verifyClient, "compileHarnessJava")
+    dependsOn(verifyClient, verifyHeadlessClient, "compileHarnessJava")
     classpath = harnessSource.runtimeClasspath
     mainClass.set("org.gabbromc.gabbro.harness.bench.HeadlessMixinAudit")
     workingDir = rootDir
@@ -1004,7 +1015,7 @@ tasks.register<JavaExec>("clientBenchmark") {
 tasks.register<JavaExec>("headlessClientBenchmark") {
     group = "gabbro"
     description = "Runs one TestKit session with the direct headless BTA client backend."
-    dependsOn(verifyBabric, verifyClient, gabbroJar, testkitJar, "compileHarnessJava")
+    dependsOn(verifyBabric, verifyClient, verifyHeadlessClient, gabbroJar, testkitJar, "compileHarnessJava")
     classpath = harnessSource.runtimeClasspath
     mainClass.set("org.gabbromc.gabbro.harness.bench.ClientBenchmark")
     workingDir = rootDir
@@ -1117,7 +1128,7 @@ tasks.register<JavaExec>("clientBenchmarkMatrix") {
 tasks.register<JavaExec>("headlessClientProfile") {
     group = "gabbro"
     description = "Records a diagnostic client JFR of one headless TestKit session. This is not benchmark evidence."
-    dependsOn(verifyBabric, verifyClient, gabbroJar, testkitJar, "compileHarnessJava")
+    dependsOn(verifyBabric, verifyClient, verifyHeadlessClient, gabbroJar, testkitJar, "compileHarnessJava")
     classpath = harnessSource.runtimeClasspath
     mainClass.set("org.gabbromc.gabbro.harness.bench.ClientBenchmark")
     workingDir = rootDir

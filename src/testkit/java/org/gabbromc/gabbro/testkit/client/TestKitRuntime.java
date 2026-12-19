@@ -12,11 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.player.PlayerLocal;
-import net.minecraft.client.gui.ScreenConnectFailed;
-import net.minecraft.client.gui.ScreenMainMenu;
 import net.minecraft.client.gui.ScreenPause;
-import net.minecraft.client.gui.error.ScreenBadJavaArch;
-import net.minecraft.client.gui.error.ScreenMissingMinecraft;
 import net.minecraft.client.option.GameSettings;
 import net.minecraft.client.world.WorldClientMP;
 import net.minecraft.core.block.Block;
@@ -26,8 +22,11 @@ import net.minecraft.core.world.pos.ChunkPos;
 import net.minecraft.core.world.pos.TilePos;
 import org.gabbromc.gabbro.testkit.ControlLines;
 import org.gabbromc.gabbro.testkit.PlayerSample;
+import org.gabbromc.gabbro.testkit.PreparationDig;
 import org.gabbromc.gabbro.testkit.RouteBounds;
+import org.gabbromc.gabbro.testkit.StartupScreens;
 import org.gabbromc.gabbro.testkit.WorkloadMachine;
+import org.joml.primitives.AABBdc;
 
 /**
  * Game-thread owner for one TestKit session. The socket thread only moves lines.
@@ -100,8 +99,8 @@ public final class TestKitRuntime {
         if (current != gameThread) {
             return;
         }
-        holdingDig = false;
         if (exitDelay >= 0) {
+            releaseDig(minecraft);
             if (exitDelay == 0) {
                 minecraft.shutdown();
                 System.exit(0);
@@ -117,18 +116,22 @@ public final class TestKitRuntime {
         }
         drain(minecraft);
         if (machine.phase() == WorkloadMachine.Phase.EXITING) {
+            releaseDig(minecraft);
             beginExit(minecraft);
             return;
         }
         if (failureSent) {
+            releaseDig(minecraft);
             movement = new Movement(true, 0F, 0F);
             return;
         }
         if (connectionLost && machine.phase() != WorkloadMachine.Phase.IDLE) {
+            releaseDig(minecraft);
             reportFailure(lastSample == null ? new PlayerSample(0D, 0D, 0D, 0) : lastSample, "connection");
             return;
         }
         if (machine.phase() == WorkloadMachine.Phase.FAILED) {
+            releaseDig(minecraft);
             reportFailure(lastSample == null ? new PlayerSample(0D, 0D, 0D, 0) : lastSample, machine.failure());
             return;
         }
@@ -141,6 +144,7 @@ public final class TestKitRuntime {
                 PlayerSample sample = minecraft.thePlayer == null
                         ? (lastSample == null ? new PlayerSample(0D, 0D, 0D, 0) : lastSample)
                         : sample(minecraft);
+                releaseDig(minecraft);
                 reportFailure(sample, "screen");
             }
             return;
@@ -148,6 +152,7 @@ public final class TestKitRuntime {
         blockedTicks = 0;
         if (!usable(minecraft)) {
             if (readySent && minecraft.thePlayer == null) {
+                releaseDig(minecraft);
                 reportFailure(lastSample == null ? new PlayerSample(0D, 0D, 0D, 0) : lastSample, "connection");
             }
             return;
@@ -166,6 +171,7 @@ public final class TestKitRuntime {
         if (minecraft.currentScreen != null
                 && (machine.phase() == WorkloadMachine.Phase.RUNNING
                         || machine.phase() == WorkloadMachine.Phase.PREPARED)) {
+            releaseDig(minecraft);
             reportFailure(sample, "screen");
             return;
         }
@@ -177,9 +183,10 @@ public final class TestKitRuntime {
         movement = new Movement(active, step.moving ? 1F : 0F, step.yaw);
         if (step.phase == WorkloadMachine.Phase.PREPARING) {
             holdingDig = digEmbedded(minecraft, minecraft.thePlayer)
-                    || digAhead(minecraft, minecraft.thePlayer, step.yaw);
+                    || (PreparationDig.aheadAllowed(step.moving)
+                            && digAhead(minecraft, minecraft.thePlayer, step.yaw));
             if (!holdingDig) {
-                digX = Integer.MIN_VALUE;
+                releaseDig(minecraft);
             } else {
                 machine.forgiveStall();
             }
@@ -188,12 +195,13 @@ public final class TestKitRuntime {
                 send("PROGRESS", sample, prepareTicks, step.fields);
             }
         } else {
-            holdingDig = false;
+            releaseDig(minecraft);
         }
         if (step.report != null) {
             send(step.report, sample, step.ticks, step.fields);
             if ("FAILED".equals(step.report)) {
                 failureSent = true;
+                releaseDig(minecraft);
                 movement = new Movement(true, 0F, 0F);
                 TestKitClient.LOGGER.info("GABBRO_TESTKIT_FAILED reason={}", step.failure);
             }
@@ -271,6 +279,7 @@ public final class TestKitRuntime {
             }
             case "START" -> machine.start();
             case "STOP" -> {
+                releaseDig(minecraft);
                 machine.stop();
                 if (machine.phase() == WorkloadMachine.Phase.STOPPED && lastSample != null) {
                     Map<String, String> fields = machine.lastStep() == null ? machine.progressFields() : machine.lastStep().fields;
@@ -308,17 +317,17 @@ public final class TestKitRuntime {
         int maxY = (int) Math.floor(player.bb.maxY - 1.0E-6D);
         int minZ = (int) Math.floor(player.bb.minZ);
         int maxZ = (int) Math.floor(player.bb.maxZ - 1.0E-6D);
-        if (collidable(minecraft, digX, digY, digZ)
+        if (attemptable(minecraft, player, digX, digY, digZ, true)
                 && digX >= minX && digX <= maxX
                 && digY >= minY && digY <= maxY
                 && digZ >= minZ && digZ <= maxZ
-                && dig(minecraft, digX, digY, digZ)) {
+                && dig(minecraft, player, digX, digY, digZ, true)) {
             return true;
         }
         for (int y = minY; y <= maxY; y++) {
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
-                    if (dig(minecraft, x, y, z)) {
+                    if (dig(minecraft, player, x, y, z, true)) {
                         return true;
                     }
                 }
@@ -336,61 +345,125 @@ public final class TestKitRuntime {
         int x = (int) Math.floor(player.x + (-Math.sin(radians) * ahead));
         int y = (int) Math.floor(player.y + 0.05D);
         int z = (int) Math.floor(player.z + (Math.cos(radians) * ahead));
-        boolean feet = collidable(minecraft, x, y, z);
-        boolean head = collidable(minecraft, x, y + 1, z);
-        boolean above = collidable(minecraft, x, y + 2, z);
-        if (feet && !head && !above) {
+        boolean feet = blockingGeometry(minecraft, player, x, y, z);
+        boolean head = blockingGeometry(minecraft, player, x, y + 1, z);
+        boolean above = blockingGeometry(minecraft, player, x, y + 2, z);
+        if (PreparationDig.jumpableStep(feet, head, above)) {
             return false;
         }
-        return dig(minecraft, x, y, z) || dig(minecraft, x, y + 1, z);
+        return dig(minecraft, player, x, y, z, false) || dig(minecraft, player, x, y + 1, z, false);
     }
 
-    private static boolean collidable(Minecraft minecraft, int x, int y, int z) {
-        if (x == Integer.MIN_VALUE) {
+    private static boolean blocking(Minecraft minecraft, PlayerLocal player, int x, int y, int z) {
+        if (x == Integer.MIN_VALUE || player == null) {
             return false;
         }
-        Block<?> block = minecraft.thePlayer.world.getBlockType(new TilePos(x, y, z));
-        return block != null && block.isCollidable();
-    }
-
-    private static boolean dig(Minecraft minecraft, int x, int y, int z) {
         TilePos pos = new TilePos(x, y, z);
-        Block<?> block = minecraft.thePlayer.world.getBlockType(pos);
-        if (block == null || !block.isCollidable()) {
+        Block<?> block = player.world.getBlockType(pos);
+        if (block == null) {
             return false;
         }
+        AABBdc collision = block.getCollisionAABB(player.world, pos);
+        boolean valid = collision != null && collision.isValid();
+        boolean overlaps = valid && overlaps(player.bb, collision);
+        return PreparationDig.blocking(block.isCollidable(), valid, overlaps);
+    }
+
+    private static boolean blockingGeometry(Minecraft minecraft, PlayerLocal player, int x, int y, int z) {
+        if (x == Integer.MIN_VALUE || player == null) {
+            return false;
+        }
+        TilePos pos = new TilePos(x, y, z);
+        Block<?> block = player.world.getBlockType(pos);
+        if (block == null) {
+            return false;
+        }
+        AABBdc collision = block.getCollisionAABB(player.world, pos);
+        boolean valid = collision != null && collision.isValid();
+        return PreparationDig.blockingGeometry(block.isCollidable(), valid);
+    }
+
+    private static boolean attemptable(Minecraft minecraft, PlayerLocal player, int x, int y, int z, boolean requireOverlap) {
+        boolean blocking = requireOverlap
+                ? blocking(minecraft, player, x, y, z)
+                : blockingGeometry(minecraft, player, x, y, z);
+        if (!blocking) {
+            return false;
+        }
+        Block<?> block = player.world.getBlockType(new TilePos(x, y, z));
+        return block != null && PreparationDig.breakable(block.canCollideCheck(0, false), block.getHardness());
+    }
+
+    private static boolean overlaps(AABBdc player, AABBdc collision) {
+        return player.minX() < collision.maxX()
+                && player.maxX() > collision.minX()
+                && player.minY() < collision.maxY()
+                && player.maxY() > collision.minY()
+                && player.minZ() < collision.maxZ()
+                && player.maxZ() > collision.minZ();
+    }
+
+    private static boolean dig(Minecraft minecraft, PlayerLocal player, int x, int y, int z, boolean requireOverlap) {
+        if (!attemptable(minecraft, player, x, y, z, requireOverlap)) {
+            if (x == digX && y == digY && z == digZ) {
+                boolean stillBlocking = requireOverlap
+                        ? blocking(minecraft, player, x, y, z)
+                        : blockingGeometry(minecraft, player, x, y, z);
+                if (PreparationDig.confirmedChange(true, stillBlocking)) {
+                    TestKitClient.LOGGER.info("GABBRO_TESTKIT_DIG_CONFIRMED x={} y={} z={}", x, y, z);
+                }
+                releaseDig(minecraft);
+            }
+            return false;
+        }
+        TilePos pos = new TilePos(x, y, z);
+        Block<?> block = player.world.getBlockType(pos);
         if (x != digX || y != digY || z != digZ) {
+            releaseDig(minecraft);
             digX = x;
             digY = y;
             digZ = z;
-            TestKitClient.LOGGER.info("GABBRO_TESTKIT_DIG x={} y={} z={} id={}", x, y, z, block.id());
+            TestKitClient.LOGGER.info(
+                    "GABBRO_TESTKIT_DIG x={} y={} z={} id={} blocking=true breakable=true",
+                    x,
+                    y,
+                    z,
+                    block.id());
+            holdingDig = true;
             minecraft.playerController.startDestroyBlock(pos, Side.TOP, 0.5D, 0.5D, false);
         } else {
+            holdingDig = true;
             minecraft.playerController.continueDestroyBlock(pos, Side.TOP, 0.5D, 0.5D);
+            boolean stillBlocking = requireOverlap
+                    ? blocking(minecraft, player, x, y, z)
+                    : blockingGeometry(minecraft, player, x, y, z);
+            if (!stillBlocking) {
+                TestKitClient.LOGGER.info("GABBRO_TESTKIT_DIG_CONFIRMED x={} y={} z={}", x, y, z);
+                releaseDig(minecraft);
+                return false;
+            }
         }
         return true;
     }
 
+    private static void releaseDig(Minecraft minecraft) {
+        holdingDig = false;
+        if (digX != Integer.MIN_VALUE && minecraft != null && minecraft.playerController != null) {
+            minecraft.playerController.stopDestroyBlock();
+        }
+        digX = Integer.MIN_VALUE;
+        digY = Integer.MIN_VALUE;
+        digZ = Integer.MIN_VALUE;
+    }
+
     private static boolean usable(Minecraft minecraft) {
+        String screen = minecraft.currentScreen == null ? "" : minecraft.currentScreen.getClass().getName();
+        String startup = StartupScreens.failure(screen, minecraft.thePlayer != null, readySent);
+        if (!startup.isEmpty()) {
+            reportFailure(sampleOrOrigin(minecraft), startup);
+            return false;
+        }
         if (minecraft.thePlayer == null || !(minecraft.currentWorld instanceof WorldClientMP world)) {
-            return false;
-        }
-        if (minecraft.currentScreen instanceof ScreenConnectFailed) {
-            reportFailure(sample(minecraft), "connection");
-            return false;
-        }
-        if (minecraft.currentScreen instanceof ScreenMissingMinecraft) {
-            reportFailure(sampleOrOrigin(minecraft), "missing-minecraft");
-            return false;
-        }
-        if (minecraft.currentScreen instanceof ScreenBadJavaArch) {
-            reportFailure(sampleOrOrigin(minecraft), "java-arch");
-            return false;
-        }
-        if (!readySent
-                && minecraft.thePlayer == null
-                && minecraft.currentScreen instanceof ScreenMainMenu) {
-            reportFailure(sampleOrOrigin(minecraft), "menu");
             return false;
         }
         if (minecraft.currentScreen != null) {
@@ -420,6 +493,7 @@ public final class TestKitRuntime {
             return;
         }
         failureSent = true;
+        holdingDig = false;
         machine.fail(reason);
         send("FAILED", sample, 0L, Map.of("reason", machine.failure()));
         movement = new Movement(true, 0F, 0F);
