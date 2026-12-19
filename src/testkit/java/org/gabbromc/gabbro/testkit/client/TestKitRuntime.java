@@ -50,6 +50,8 @@ public final class TestKitRuntime {
     private static int digX = Integer.MIN_VALUE;
     private static int digY = Integer.MIN_VALUE;
     private static int digZ = Integer.MIN_VALUE;
+    private static int digId = Integer.MIN_VALUE;
+    private static int digData = Integer.MIN_VALUE;
     private static boolean holdingDig;
     private static int loggedWaypoint = Integer.MIN_VALUE;
     private static float loggedTurn;
@@ -406,12 +408,7 @@ public final class TestKitRuntime {
     private static boolean dig(Minecraft minecraft, PlayerLocal player, int x, int y, int z, boolean requireOverlap) {
         if (!attemptable(minecraft, player, x, y, z, requireOverlap)) {
             if (x == digX && y == digY && z == digZ) {
-                boolean stillBlocking = requireOverlap
-                        ? blocking(minecraft, player, x, y, z)
-                        : blockingGeometry(minecraft, player, x, y, z);
-                if (PreparationDig.confirmedChange(true, stillBlocking)) {
-                    TestKitClient.LOGGER.info("GABBRO_TESTKIT_DIG_CONFIRMED x={} y={} z={}", x, y, z);
-                }
+                confirmTargetChange(player, x, y, z);
                 releaseDig(minecraft);
             }
             return false;
@@ -423,26 +420,46 @@ public final class TestKitRuntime {
             digX = x;
             digY = y;
             digZ = z;
+            digId = block.id();
+            digData = player.world.getBlockData(pos);
             TestKitClient.LOGGER.info(
-                    "GABBRO_TESTKIT_DIG x={} y={} z={} id={} blocking=true breakable=true",
+                    "GABBRO_TESTKIT_DIG x={} y={} z={} id={} data={} blocking=true breakable=true",
                     x,
                     y,
                     z,
-                    block.id());
+                    digId,
+                    digData);
             holdingDig = true;
             minecraft.playerController.startDestroyBlock(pos, Side.TOP, 0.5D, 0.5D, false);
         } else {
             holdingDig = true;
             minecraft.playerController.continueDestroyBlock(pos, Side.TOP, 0.5D, 0.5D);
-            boolean stillBlocking = requireOverlap
-                    ? blocking(minecraft, player, x, y, z)
-                    : blockingGeometry(minecraft, player, x, y, z);
-            if (!stillBlocking) {
-                TestKitClient.LOGGER.info("GABBRO_TESTKIT_DIG_CONFIRMED x={} y={} z={}", x, y, z);
+            if (confirmTargetChange(player, x, y, z)) {
                 releaseDig(minecraft);
                 return false;
             }
         }
+        return true;
+    }
+
+    private static boolean confirmTargetChange(PlayerLocal player, int x, int y, int z) {
+        TilePos pos = new TilePos(x, y, z);
+        Block<?> block = player.world.getBlockType(pos);
+        int currentId = block == null ? 0 : block.id();
+        int currentData = player.world.getBlockData(pos);
+        if (!PreparationDig.confirmedBlockChange(
+                digX, digY, digZ, digId, digData, x, y, z, currentId, currentData)) {
+            return false;
+        }
+        TestKitClient.LOGGER.info(
+                "GABBRO_TESTKIT_DIG_CONFIRMED x={} y={} z={} fromId={} fromData={} toId={} toData={}",
+                x,
+                y,
+                z,
+                digId,
+                digData,
+                currentId,
+                currentData);
         return true;
     }
 
@@ -454,6 +471,8 @@ public final class TestKitRuntime {
         digX = Integer.MIN_VALUE;
         digY = Integer.MIN_VALUE;
         digZ = Integer.MIN_VALUE;
+        digId = Integer.MIN_VALUE;
+        digData = Integer.MIN_VALUE;
     }
 
     private static boolean usable(Minecraft minecraft) {

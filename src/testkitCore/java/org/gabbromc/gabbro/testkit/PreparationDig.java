@@ -33,7 +33,20 @@ public final class PreparationDig {
         return blocking && breakable;
     }
 
-    public static boolean confirmedChange(boolean wasBlocking, boolean stillBlocking) {
-        return wasBlocking && !stillBlocking;
+    public static boolean confirmedBlockChange(
+            int targetX,
+            int targetY,
+            int targetZ,
+            int originalId,
+            int originalData,
+            int observedX,
+            int observedY,
+            int observedZ,
+            int currentId,
+            int currentData) {
+        return targetX == observedX
+                && targetY == observedY
+                && targetZ == observedZ
+                && (originalId != currentId || originalData != currentData);
     }
 }

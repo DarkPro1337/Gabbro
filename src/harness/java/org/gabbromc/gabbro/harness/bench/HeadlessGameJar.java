@@ -27,9 +27,10 @@ final class HeadlessGameJar {
 
     static Path publish(Path vanillaJar, Path btaJar, Path destination) throws IOException {
         Files.createDirectories(destination.getParent());
-        Path jarPartial = destination.resolveSibling(destination.getFileName() + ".partial");
+        String token = ProcessHandle.current().pid() + "-" + Thread.currentThread().getId();
+        Path jarPartial = destination.resolveSibling(destination.getFileName() + "." + token + ".partial");
         Path stamp = stampPath(destination);
-        Path stampPartial = stamp.resolveSibling(stamp.getFileName() + ".partial");
+        Path stampPartial = stamp.resolveSibling(stamp.getFileName() + "." + token + ".partial");
         Files.deleteIfExists(jarPartial);
         Files.deleteIfExists(stampPartial);
         merge(vanillaJar, btaJar, jarPartial);

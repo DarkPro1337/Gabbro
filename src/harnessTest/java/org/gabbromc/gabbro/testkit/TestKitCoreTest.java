@@ -340,8 +340,18 @@ class TestKitCoreTest {
         assertFalse(PreparationDig.breakable(true, -1F));
         assertTrue(PreparationDig.shouldAttempt(true, true));
         assertFalse(PreparationDig.shouldAttempt(true, false));
-        assertTrue(PreparationDig.confirmedChange(true, false));
-        assertFalse(PreparationDig.confirmedChange(true, true));
+        assertTrue(PreparationDig.confirmedBlockChange(-9, 128, 48, 18, 0, -9, 128, 48, 0, 0));
+        assertFalse(PreparationDig.confirmedBlockChange(-9, 128, 48, 18, 0, -9, 128, 48, 18, 0));
+    }
+
+    @Test
+    void digConfirmationRequiresABlockStateChangeAtTheOriginalTarget() {
+        assertTrue(PreparationDig.confirmedBlockChange(-9, 127, 48, 18, 2, -9, 127, 48, 0, 0));
+        assertTrue(PreparationDig.confirmedBlockChange(-9, 127, 48, 18, 2, -9, 127, 48, 18, 0));
+        assertFalse(
+                PreparationDig.confirmedBlockChange(-9, 127, 48, 18, 2, -9, 127, 48, 18, 2),
+                "the player leaving the collision box is not a block-state change");
+        assertFalse(PreparationDig.confirmedBlockChange(-9, 127, 48, 18, 2, -8, 127, 48, 0, 0));
     }
 
     @Test

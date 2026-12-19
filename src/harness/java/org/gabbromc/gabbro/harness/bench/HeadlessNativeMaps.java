@@ -19,6 +19,7 @@ import java.util.TreeSet;
  * GLFW and LWJGL class initialization may still map their own JNI libraries.
  * A window, OpenGL context, X11 socket, or software rasterizer is a failed invariant.
  * Missing or unreadable {@code /proc} files are unavailable inspection, not a clean result.
+ * Each snapshot is sampled diagnostic evidence, not exhaustive proof of all native activity.
  */
 final class HeadlessNativeMaps {
     private HeadlessNativeMaps() {

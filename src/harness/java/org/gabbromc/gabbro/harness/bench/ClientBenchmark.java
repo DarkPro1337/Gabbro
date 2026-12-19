@@ -54,10 +54,6 @@ public final class ClientBenchmark {
         Options options = Options.parse(args);
         if (options.headless()) {
             HeadlessNativeMaps.requireSupportedPlatform();
-            HeadlessLibraries.prepareGameJar(
-                    options.projectDir,
-                    options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar"),
-                    options.clientJar);
         }
         Path lockPath = options.projectDir.resolve("run/benchmarks/benchmark.lock");
         BenchmarkLock lock = BenchmarkLock.acquire(lockPath);
@@ -65,6 +61,12 @@ public final class ClientBenchmark {
         Run run = new Run();
         try {
             log("Benchmark lock acquired " + lockPath);
+            if (options.headless()) {
+                HeadlessLibraries.prepareGameJar(
+                        options.projectDir,
+                        options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar"),
+                        options.clientJar);
+            }
             Allocation allocation = allocate(options, run, null);
             return runAllocated(options, allocation);
         } catch (Exception failure) {

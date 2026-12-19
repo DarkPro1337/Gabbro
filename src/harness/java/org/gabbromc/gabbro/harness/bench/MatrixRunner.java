@@ -84,15 +84,27 @@ public final class MatrixRunner {
         }
         if (options.headless()) {
             HeadlessNativeMaps.requireSupportedPlatform();
-            HeadlessLibraries.prepareGameJar(
-                    options.projectDir,
-                    options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar"),
-                    options.clientJar);
         }
-        ExecutionIdentity identity = ExecutionIdentity.capture(options, spec, identityText);
-        Outcome outcome = run(options, suppliedText, continueId, LIVE, identity);
-        System.out.println("Matrix " + outcome.status + " " + outcome.matrixId + " " + outcome.directory);
-        return "completed".equals(outcome.status) ? 0 : 1;
+        Path lockPath = options.projectDir.resolve("run/benchmarks/benchmark.lock");
+        BenchmarkLock lock = BenchmarkLock.acquire(lockPath);
+        boolean handedOff = false;
+        try {
+            if (options.headless()) {
+                HeadlessLibraries.prepareGameJar(
+                        options.projectDir,
+                        options.projectDir.resolve("upstream/jars/minecraft.b1.7.3.client.jar"),
+                        options.clientJar);
+            }
+            ExecutionIdentity identity = ExecutionIdentity.capture(options, spec, identityText);
+            handedOff = true;
+            Outcome outcome = run(options, suppliedText, continueId, LIVE, identity, lock);
+            System.out.println("Matrix " + outcome.status + " " + outcome.matrixId + " " + outcome.directory);
+            return "completed".equals(outcome.status) ? 0 : 1;
+        } finally {
+            if (!handedOff) {
+                lock.close();
+            }
+        }
     }
 
     /**
@@ -105,39 +117,49 @@ public final class MatrixRunner {
             String continueId,
             SessionExecutor executor,
             ExecutionIdentity identity) throws Exception {
+        return run(options, specificationText, continueId, executor, identity, null);
+    }
+
+    static Outcome run(
+            ClientBenchmark.Options options,
+            String specificationText,
+            String continueId,
+            SessionExecutor executor,
+            ExecutionIdentity identity,
+            BenchmarkLock heldLock) throws Exception {
         if (identity == null || executor == null) {
             throw new IllegalArgumentException("matrix identity and session executor are required");
         }
-        identity.requireProven(continueId == null ? "start" : "continue");
-        String text = specificationText;
-        Path existing = null;
-        if (continueId != null) {
-            requireMatrixId(continueId);
-            existing = matrixDir(options, continueId);
-            if (!Files.isDirectory(existing)) {
-                throw new IllegalStateException(missingMatrix(continueId));
-            }
-            String stored = Files.readString(existing.resolve("specification.matrix"), StandardCharsets.UTF_8);
-            if (text != null && !text.equals(stored)) {
-                throw new IllegalStateException(
-                        "Refusing to continue matrix "
-                                + continueId
-                                + ". The supplied specification does not match the stored specification. "
-                                + "Continuation keeps the original cells and pairs. Start a new matrix to change them. "
-                                + "No server or client was launched.");
-            }
-            text = stored;
-            ExecutionIdentity storedIdentity = ExecutionIdentity.parse(
-                    Files.readString(existing.resolve("identity.properties"), StandardCharsets.UTF_8));
-            identity.requireSame(continueId, storedIdentity);
-        }
-        MatrixSpecification spec = MatrixSpecification.parse(text);
-        options = applyBackend(options, spec);
         Path lockPath = options.projectDir.resolve("run/benchmarks/benchmark.lock");
-        BenchmarkLock lock = BenchmarkLock.acquire(lockPath);
+        BenchmarkLock lock = heldLock == null ? BenchmarkLock.acquire(lockPath) : heldLock;
         boolean release = true;
         ClientBenchmark.Allocation current = null;
         try {
+            identity.requireProven(continueId == null ? "start" : "continue");
+            String text = specificationText;
+            Path existing = null;
+            if (continueId != null) {
+                requireMatrixId(continueId);
+                existing = matrixDir(options, continueId);
+                if (!Files.isDirectory(existing)) {
+                    throw new IllegalStateException(missingMatrix(continueId));
+                }
+                String stored = Files.readString(existing.resolve("specification.matrix"), StandardCharsets.UTF_8);
+                if (text != null && !text.equals(stored)) {
+                    throw new IllegalStateException(
+                            "Refusing to continue matrix "
+                                    + continueId
+                                    + ". The supplied specification does not match the stored specification. "
+                                    + "Continuation keeps the original cells and pairs. Start a new matrix to change them. "
+                                    + "No server or client was launched.");
+                }
+                text = stored;
+                ExecutionIdentity storedIdentity = ExecutionIdentity.parse(
+                        Files.readString(existing.resolve("identity.properties"), StandardCharsets.UTF_8));
+                identity.requireSame(continueId, storedIdentity);
+            }
+            MatrixSpecification spec = MatrixSpecification.parse(text);
+            options = applyBackend(options, spec);
             System.out.println("Benchmark lock acquired " + lockPath);
             Path directory;
             String matrixId;

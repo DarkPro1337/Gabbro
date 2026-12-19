@@ -257,6 +257,37 @@ class HeadlessHarnessTest {
     }
 
     @Test
+    void concurrentPublishDoesNotShareAPartialJar(@TempDir Path workDir) throws Exception {
+        Path vanilla = workDir.resolve("vanilla.jar");
+        Path overlay = workDir.resolve("overlay.jar");
+        Path merged = workDir.resolve("merged.jar");
+        writeJar(vanilla, Map.of("a.class", "vanilla"));
+        writeJar(overlay, Map.of("a.class", "bta"));
+        Thread first = new Thread(() -> {
+            try {
+                HeadlessGameJar.publish(vanilla, overlay, merged);
+            } catch (Exception exception) {
+                throw new RuntimeException(exception);
+            }
+        });
+        Thread second = new Thread(() -> {
+            try {
+                HeadlessGameJar.publish(vanilla, overlay, merged);
+            } catch (Exception exception) {
+                throw new RuntimeException(exception);
+            }
+        });
+        first.start();
+        second.start();
+        first.join();
+        second.join();
+        assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
+        try (var listing = Files.list(workDir)) {
+            assertEquals(List.of(), listing.filter(path -> path.getFileName().toString().endsWith(".partial")).toList());
+        }
+    }
+
+    @Test
     void headlessLaunchCommandKeepsThePinnedClientContract(@TempDir Path workDir) {
         HeadlessLibraries.Resolved libraries = new HeadlessLibraries.Resolved(
                 workDir,
