@@ -35,6 +35,9 @@ public final class GabbroServer implements DedicatedServerModInitializer {
                 "GABBRO_OPTIMIZATION id={} enabled={}",
                 LoadedChunkLookupFlag.ID,
                 LoadedChunkLookupFlag.enabled());
+        ObservabilityFlags.Snapshot observability = ObservabilityFlags.current();
+        LOGGER.info(observability.toLogLine());
+        ServerObservability.installFromFlags(LOGGER::info);
     }
 
     public static boolean onServerThread() {
@@ -74,5 +77,6 @@ public final class GabbroServer implements DedicatedServerModInitializer {
             return;
         }
         LOGGER.info(TickStats.SERVER.snapshot().toLogLine());
+        ServerObservability.current().onShutdown();
     }
 }

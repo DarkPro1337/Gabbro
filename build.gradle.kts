@@ -555,7 +555,7 @@ fun prepareServerProperties(workDir: File, port: String, disableAutosave: Boolea
     propertiesFile.writeText(lines.joinToString("\n").trimEnd() + "\n")
 }
 
-fun stopAfterReady(process: Process, logFile: File, settleSeconds: Long) {
+fun stopAfterReady(process: Process, logFile: File, settleSeconds: Long, afterReady: () -> Unit = {}) {
     try {
         val readyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
         var ready = false
@@ -576,6 +576,7 @@ fun stopAfterReady(process: Process, logFile: File, settleSeconds: Long) {
         if (!ready) {
             throw GradleException("Server did not report ready within 180s. See ${logFile.absolutePath}")
         }
+        afterReady()
         if (settleSeconds > 0) {
             Thread.sleep(TimeUnit.SECONDS.toMillis(settleSeconds))
         }
@@ -600,6 +601,7 @@ fun runStoppedServer(
     stdout: File,
     stderr: File,
     settleSeconds: Long,
+    afterReady: () -> Unit = {},
 ): Pair<Int, String> {
     resetLog(logFile)
     stdout.parentFile.mkdirs()
@@ -615,7 +617,7 @@ fun runStoppedServer(
         .redirectError(stderr)
         .start()
     try {
-        stopAfterReady(process, logFile, settleSeconds)
+        stopAfterReady(process, logFile, settleSeconds, afterReady)
         return process.exitValue() to readIfExists(logFile)
     } catch (failure: Exception) {
         if (failure is InterruptedException) {
@@ -758,6 +760,7 @@ fun babricCommand(
     port: String,
     loadedChunkLookup: String? = null,
     consistency: String? = null,
+    extraJvmArgs: List<String> = emptyList(),
 ): List<String> {
     val command = mutableListOf(
         javaExecutable.absolutePath,
@@ -772,6 +775,7 @@ fun babricCommand(
     if (consistency != null) {
         command.add("-Dgabbro.diagnostic.loaded-chunk-consistency=$consistency")
     }
+    extraJvmArgs.forEach { command.add(it) }
     command.add("-jar")
     command.add("fabric-server-launch.jar")
     command.add("nogui")
@@ -781,6 +785,15 @@ fun babricCommand(
     command.add("--port")
     command.add(port)
     return command
+}
+
+fun enabledObservabilityFlags(): List<String> {
+    return listOf(
+        "-Dgabbro.observability.loop=true",
+        "-Dgabbro.observability.phases=true",
+        "-Dgabbro.observability.periodic=true",
+        "-Dgabbro.observability.reportSeconds=1",
+    )
 }
 
 fun loadedChunkLookupSetting(): String? {
@@ -805,6 +818,30 @@ fun rejectConsistencyDiagnostic() {
             "gabbro.diagnostic.loaded-chunk-consistency is a startup diagnostic. Do not set it on benchmark, profileSession, clientBenchmark, or clientBenchmarkMatrix.",
         )
     }
+}
+
+fun observabilityArguments(): List<String> {
+    val arguments = mutableListOf<String>()
+    fun flag(property: String, argument: String) {
+        val value = findProperty(property) ?: return
+        if (value !is String || (value != "true" && value != "false")) {
+            throw GradleException("$property must be true or false")
+        }
+        arguments += argument
+        arguments += value
+    }
+    flag("gabbro.observability.loop", "--observability-loop-raw")
+    flag("gabbro.observability.phases", "--observability-phases-raw")
+    flag("gabbro.observability.periodic", "--observability-periodic-raw")
+    val report = findProperty("gabbro.observability.reportSeconds")
+    if (report != null) {
+        if (report !is String || !report.matches(Regex("[0-9]{1,18}"))) {
+            throw GradleException("gabbro.observability.reportSeconds must be an integer in range 1..86400")
+        }
+        arguments += "--observability-report-seconds-raw"
+        arguments += report
+    }
+    return arguments
 }
 
 fun loadedChunkLookupArguments(): List<String> {
@@ -909,10 +946,63 @@ tasks.register("runGabbroServer") {
     }
 }
 
+tasks.register("runGabbroObservabilityServer") {
+    group = "verification"
+    description = "Cold-starts Gabbro with loop, phases, and periodic observability, then initializes packet classes."
+    dependsOn(verifyBabric, gabbroJar, "compileHarnessJava")
+    doLast {
+        val javaExecutable = resolveServerJava(serverJavaProperty.orNull)
+        val port = "35573"
+        val workDir = layout.projectDirectory.dir("run/gabbro-observability-server").asFile
+        prepareBabricWorkDir(workDir, port, gabbroJar.get().archiveFile.get().asFile)
+        val logFile = workDir.resolve("logs/latest.log")
+        logger.lifecycle("Cold start of Gabbro with observability enabled on 127.0.0.1:$port")
+        val (exitCode, logText) = runStoppedServer(
+            workDir,
+            babricCommand(
+                javaExecutable,
+                port,
+                loadedChunkLookupSetting(),
+                consistencySetting(),
+                enabledObservabilityFlags(),
+            ),
+            logFile,
+            workDir.resolve("logs/stdout.log"),
+            workDir.resolve("logs/stderr.log"),
+            5,
+        ) {
+            callHarness("org.gabbromc.gabbro.harness.PacketInitProbe", "touch", "127.0.0.1", port)
+        }
+        val saved = workDir.resolve("logs/observability.log")
+        saved.parentFile.mkdirs()
+        saved.writeText(logText, Charsets.UTF_8)
+        try {
+            withRunChecks { checks ->
+                call(
+                    checks,
+                    "requireObservabilityRun",
+                    exitCode.toString(),
+                    logText,
+                    "127.0.0.1",
+                    port,
+                    version.toString(),
+                    "8.0.1",
+                    loadedChunkLookupSetting() ?: "false",
+                    "GABBRO_OBS_CONFIG loop=true phases=true periodic=true reportSeconds=1",
+                )
+            }
+            requireLevelDat(workDir)
+        } catch (failure: RuntimeException) {
+            throw explain(saved, logText, failure)
+        }
+        logger.lifecycle("Gabbro observability start reached ready, initialized packet classes, and its shutdown log passed.")
+    }
+}
+
 tasks.register("smokeTest") {
     group = "verification"
-    description = "Runs the original server, a cold Babric start, and a cold then warm Gabbro start."
-    dependsOn("runOriginalServer", "runBabricServer", "runGabbroServer")
+    description = "Runs the original server, a cold Babric start, a cold then warm Gabbro start, and an enabled observability start."
+    dependsOn("runOriginalServer", "runBabricServer", "runGabbroServer", "runGabbroObservabilityServer")
 }
 
 tasks.register<JavaExec>("differentialCheck") {
@@ -1218,6 +1308,7 @@ tasks.register<JavaExec>("benchmark") {
                 arguments += supplied.second
             }
             arguments += loadedChunkLookupArguments()
+            arguments += observabilityArguments()
             rejectConsistencyDiagnostic()
             return arguments
         }
@@ -1255,7 +1346,7 @@ tasks.register<JavaExec>("profileSession") {
                 "--configs-raw", "gabbro", "--configs-supplied", "yes",
                 "--windows-raw", "0", "--windows-supplied", "no",
                 "--manual-raw", "true", "--manual-supplied", "yes",
-            ) + profileProbeArguments() + loadedChunkLookupArguments()
+            ) + profileProbeArguments() + loadedChunkLookupArguments() + observabilityArguments()
         }
     })
 }

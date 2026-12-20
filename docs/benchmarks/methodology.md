@@ -48,6 +48,8 @@ Fields on that line:
 
 The four closure timestamps are stored as monotonic-clock offsets from window open: open is the origin, `nominalMs` is the deadline, `lastReturnMs` is the final recorded return, and `wallMs` is the closure. Absolute `nanoTime` values are not written, because they are not comparable across processes.
 
+Optional observability records are defined in [server-loop observability](../observability.md). They do not change the fields on this line.
+
 `elapsedMs`, `tps`, and the MSPT fields keep the meanings used by the 12 Dec 2026 baseline. `wallMs`, `overshootMs`, `lastReturnMs`, and `effectiveTps` were added later. A historical line that lacks them must not be reinterpreted as if the new fields had been present.
 
 Startup duration is the harness wall clock from process start to `Done (`, plus the game's own `Done (<nanos>ns)` timer. Shutdown duration is the wall clock from sending `stop` until the process exits. That shutdown interval includes the stop command's world save and the later `stopServer()` save. It is not a pure compression benchmark.

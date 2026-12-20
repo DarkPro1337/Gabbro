@@ -15,8 +15,9 @@ The build coordinates are `org.gabbromc:gabbro:0.0.1-SNAPSHOT`. `build` writes `
 | `runOriginalServer` | `run/original-server` | `35565`, or `-Pgabbro.server.port=` | Cold when `baseline/level.dat` is absent, otherwise warm |
 | `runBabricServer` | `run/babric-server` | `35571` | Cold. The directory is recreated from the zip |
 | `runGabbroServer` | `run/gabbro-server` | `35572` | Cycle 1 cold. Cycle 2 warm on that world |
+| `runGabbroObservabilityServer` | `run/gabbro-observability-server` | `35573` | Cold, with loop, phases, and periodic on |
 
-`runBabricServer` and `runGabbroServer` delete their work directory at the start. The warm cycle is the second start inside the same `runGabbroServer` invocation.
+`runBabricServer` and `runGabbroServer` delete their work directory at the start. The warm cycle is the second start inside the same `runGabbroServer` invocation. `runGabbroObservabilityServer` also deletes its work directory, waits for `Done (`, writes one packet-id byte on loopback so packet classes initialize, then stops.
 
 Gabbro's generated `server.properties` sets `autosaveInterval=0`. The periodic save in `World.tick()` does not run when that interval times 20 is 0. The `stop` command still saves every world, and `stopServer()` saves again, so `level.dat_old` after a stop is that command's save, not the previous run's file. Cycle 2 checks that the log contains `Preparing level "baseline"` and that at least one `.mcr` file is byte-for-byte unchanged. An unchanged region hash only shows that some cycle 1 bytes were still on disk. It does not prove that the world loaded correctly or that every chunk persisted.
 
@@ -37,6 +38,8 @@ MSPT is the time from entry of `doTick()` to a normal return. It excludes the se
 On each loop, outside `doTick()`, `run()` calls `NetworkListenThread.handleNetworkListenThread()`, clamps wall-clock catch-up to 0..2000 ms, and then either runs one `doTick()` when enough players are fully asleep or, while more than 10 ms has accumulated, subtracts 10 ms, calls `PlayerServer.tickSendChunks()` for every player, and calls `doTick()` on every fifth step. The loop ends with `Thread.sleep(1)`. `doTick()` itself also handles network, dimension ticks, lighting, entities, the player list, entity trackers, and the command parser. MSPT is only that method.
 
 An entry interval is stored only when another `doTick()` begins. The last completed tick is in the duration mean and maximum, and in no interval. A second `begin` before `end` drops the open duration and still records the interval. `end` without an open tick records nothing. A zero interval sum is non-finite and is logged as `tps=n/a`.
+
+Optional loop, phase, and periodic records are documented in [server-loop observability](observability.md). Those flags are off by default. They do not change MSPT or `GABBRO_TICK_STATS`. Measured overhead is in [the observability findings](benchmarks/server-loop-observability-findings.md).
 
 The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. The durations sum to 6649.638 ms. Removing the maximum leaves 1150.171 ms across the other 100 ticks. One hundred entry intervals at 20.012 TPS sum to about 4997 ms, which is less than the 5499 ms maximum. That maximum cannot lie inside a recorded interval, so it is the final `doTick()`. That tick parses the stop command, and the loop then exits. It is a shutdown tick, not a startup tick. This explains that log. It is not a performance result.
 

@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer;
 import org.gabbromc.gabbro.BenchCommands;
 import org.gabbromc.gabbro.GabbroBenchmark;
 import org.gabbromc.gabbro.GabbroServer;
+import org.gabbromc.gabbro.ServerObservability;
 import org.gabbromc.gabbro.TickStats;
 import org.gabbromc.gabbro.chunk.LoadedChunkConsistency;
 import org.spongepowered.asm.mixin.Mixin;
@@ -65,6 +66,7 @@ abstract class MinecraftServerMixin {
         long now = System.nanoTime();
         TickStats.SERVER.begin(now);
         GabbroBenchmark.onBegin(now);
+        ServerObservability.current().onTickBegin(now);
     }
 
     @Inject(method = "doTick()V", at = @At("RETURN"), require = 1, expect = 1, allow = 1, remap = false)
@@ -75,6 +77,7 @@ abstract class MinecraftServerMixin {
         long now = System.nanoTime();
         TickStats.SERVER.end(now);
         GabbroBenchmark.onEnd(now);
+        ServerObservability.current().onTickEnd(now);
     }
 
     @Inject(method = "stopServer()V", at = @At("HEAD"), require = 1, expect = 1, allow = 1, remap = false)

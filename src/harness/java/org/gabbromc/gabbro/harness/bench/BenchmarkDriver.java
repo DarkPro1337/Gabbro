@@ -18,6 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.gabbromc.gabbro.LoadedChunkLookupFlag;
+import org.gabbromc.gabbro.ObservabilityFlags;
 import org.gabbromc.gabbro.harness.BenchmarkConfig;
 import org.gabbromc.gabbro.harness.GcLogSummary;
 import org.gabbromc.gabbro.harness.PreparedWorld;
@@ -65,7 +66,11 @@ public final class BenchmarkDriver {
             "--profile-probe-raw",
             "--profile-probe-supplied",
             "--loaded-chunk-lookup-raw",
-            "--loaded-chunk-lookup-supplied");
+            "--loaded-chunk-lookup-supplied",
+            "--observability-loop-raw",
+            "--observability-phases-raw",
+            "--observability-periodic-raw",
+            "--observability-report-seconds-raw");
 
     private BenchmarkDriver() {
     }
@@ -195,6 +200,7 @@ public final class BenchmarkDriver {
         final String manualSupplied;
         final boolean profileProbe;
         final boolean loadedChunkLookup;
+        final ObservabilityFlags.Snapshot observability;
 
         private Options(Map<String, String> arguments) {
             projectDir = Path.of(required(arguments, "--project-dir")).toAbsolutePath().normalize();
@@ -224,6 +230,11 @@ public final class BenchmarkDriver {
             loadedChunkLookup = LoadedChunkLookupFlag.selected(
                     arguments.get("--loaded-chunk-lookup-raw"),
                     arguments.get("--loaded-chunk-lookup-supplied"));
+            observability = ObservabilityFlags.parse(
+                    arguments.get("--observability-loop-raw"),
+                    arguments.get("--observability-phases-raw"),
+                    arguments.get("--observability-periodic-raw"),
+                    arguments.get("--observability-report-seconds-raw"));
         }
 
         static Options from(Map<String, String> arguments) {
@@ -261,8 +272,9 @@ public final class BenchmarkDriver {
         final List<long[]> windowList;
         final boolean manual;
         final boolean loadedChunkLookup;
+        final ObservabilityFlags.Snapshot observability;
 
-        private Settings(Map<String, String> values, boolean loadedChunkLookup) {
+        private Settings(Map<String, String> values, boolean loadedChunkLookup, ObservabilityFlags.Snapshot observability) {
             manual = Boolean.parseBoolean(values.get("manual"));
             warmupSeconds = manual ? 0L : Long.parseLong(values.get("warmupSeconds"));
             measureSeconds = manual ? 0L : Long.parseLong(values.get("measureSeconds"));
@@ -281,6 +293,7 @@ public final class BenchmarkDriver {
             };
             windowList = "interactive".equals(mode) ? BenchmarkConfig.parseWindows(windows) : List.of();
             this.loadedChunkLookup = loadedChunkLookup;
+            this.observability = observability;
         }
 
         static Settings parse(Options options) {
@@ -308,7 +321,7 @@ public final class BenchmarkDriver {
                     values.put(line.substring(0, split), line.substring(split + 1));
                 }
             }
-            return new Settings(values, options.loadedChunkLookup);
+            return new Settings(values, options.loadedChunkLookup, options.observability);
         }
 
         boolean interactive() {
@@ -654,6 +667,9 @@ public final class BenchmarkDriver {
             if ("gabbro".equals(config) && settings.loadedChunkLookup) {
                 command.add("-D" + LoadedChunkLookupFlag.PROPERTY + "=true");
             }
+            if ("gabbro".equals(config)) {
+                addObservabilityArguments(command, settings.observability);
+            }
             if (profileDirectory != null) {
                 command.add("-D" + org.gabbromc.gabbro.ProfileSession.DIRECTORY_PROPERTY + "="
                         + profileDirectory.toAbsolutePath());
@@ -816,6 +832,7 @@ public final class BenchmarkDriver {
             if (settings.loadedChunkLookup) {
                 jvmArguments = jvmArguments + " -D" + LoadedChunkLookupFlag.PROPERTY + "=true";
             }
+            jvmArguments = jvmArguments + observabilityArguments(settings.observability);
             String draft = "status=" + status + "\n"
                     + "startedUtc=" + startedUtc + "\n"
                     + "gitRevision=" + gitRevision + "\n"
@@ -833,6 +850,10 @@ public final class BenchmarkDriver {
                     + "mode=" + settings.mode + "\n"
                     + "windows=" + settings.windows + "\n"
                     + "loadedChunkLookup=" + settings.loadedChunkLookup + "\n"
+                    + "observabilityLoop=" + settings.observability.loop() + "\n"
+                    + "observabilityPhases=" + settings.observability.phases() + "\n"
+                    + "observabilityPeriodic=" + settings.observability.periodic() + "\n"
+                    + "observabilityReportSeconds=" + settings.observability.reportSeconds() + "\n"
                     + "fixtureSetupMs=" + fixtureSetupMs + "\n"
                     + "seed=" + SEED + "\n"
                     + "viewDistance=" + VIEW_DISTANCE + "\n"
@@ -864,6 +885,39 @@ public final class BenchmarkDriver {
                 return "summary-jfr.tsv";
             }
             return "summary.tsv";
+        }
+
+        private static void addObservabilityArguments(List<String> command, ObservabilityFlags.Snapshot flags) {
+            if (flags.loop()) {
+                command.add("-D" + ObservabilityFlags.LOOP_PROPERTY + "=true");
+            }
+            if (flags.phases()) {
+                command.add("-D" + ObservabilityFlags.PHASES_PROPERTY + "=true");
+            }
+            if (flags.periodic()) {
+                command.add("-D" + ObservabilityFlags.PERIODIC_PROPERTY + "=true");
+            }
+            if (flags.reportSeconds() != ObservabilityFlags.DEFAULT_REPORT_SECONDS) {
+                command.add("-D" + ObservabilityFlags.REPORT_SECONDS_PROPERTY + "=" + flags.reportSeconds());
+            }
+        }
+
+        private static String observabilityArguments(ObservabilityFlags.Snapshot flags) {
+            StringBuilder text = new StringBuilder();
+            if (flags.loop()) {
+                text.append(" -D").append(ObservabilityFlags.LOOP_PROPERTY).append("=true");
+            }
+            if (flags.phases()) {
+                text.append(" -D").append(ObservabilityFlags.PHASES_PROPERTY).append("=true");
+            }
+            if (flags.periodic()) {
+                text.append(" -D").append(ObservabilityFlags.PERIODIC_PROPERTY).append("=true");
+            }
+            if (flags.reportSeconds() != ObservabilityFlags.DEFAULT_REPORT_SECONDS) {
+                text.append(" -D").append(ObservabilityFlags.REPORT_SECONDS_PROPERTY).append("=")
+                        .append(flags.reportSeconds());
+            }
+            return text.toString();
         }
 
         private static String gcAvailability(Path file) {

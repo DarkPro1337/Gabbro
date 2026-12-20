@@ -25,12 +25,15 @@ class ProfileSessionTest {
         LoadedChunkLookupFlag.resetForTests();
         System.clearProperty(LoadedChunkLookupFlag.PROPERTY);
         LoadedChunkLookupFlag.select();
+        ObservabilityFlags.resetForTests();
+        ObservabilityFlags.select();
     }
 
     @AfterEach
     void resetLookup() {
         LoadedChunkLookupFlag.resetForTests();
         System.clearProperty(LoadedChunkLookupFlag.PROPERTY);
+        ObservabilityFlags.resetForTests();
     }
 
     @Test
@@ -115,6 +118,8 @@ class ProfileSessionTest {
         LoadedChunkLookupFlag.resetForTests();
         System.setProperty(LoadedChunkLookupFlag.PROPERTY, "true");
         LoadedChunkLookupFlag.select();
+        ObservabilityFlags.resetForTests();
+        ObservabilityFlags.select();
         System.setProperty(LoadedChunkLookupFlag.PROPERTY, "false");
         List<String> lines = new ArrayList<>();
         MutableClock clock = new MutableClock();

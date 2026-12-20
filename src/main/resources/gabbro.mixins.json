@@ -9,7 +9,16 @@
     "MinecraftServerMixin",
     "ChunkGeneratorMixin",
     "ChunkProviderServerMixin",
-    "WorldChunkLookupMixin"
+    "WorldChunkLookupMixin",
+    "MinecraftServerLoopMixin",
+    "PlayerServerLoopMixin",
+    "NetworkListenThreadObservabilityMixin",
+    "ChunkProviderServerPhaseMixin",
+    "ChunkGeneratorPhaseMixin",
+    "PacketBlockRegionUpdateMixin",
+    "WorldPhaseMixin",
+    "WorldServerPhaseMixin",
+    "ChunkLoaderRegionPhaseMixin"
   ],
   "injectors": {
     "defaultRequire": 1
