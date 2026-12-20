@@ -59,4 +59,4 @@ The 15 Java 21 class files in the pinned JAR are under `net.minecraft.datagen`, 
 
 ## Differential checks
 
-`differentialCheck` is separate from `smokeTest` and from the benchmark tasks. It repeats loaded-chunk cases on disposable fixture copies and writes `run/differential/<report-id>/`. The command, the case list, and the status rules are in [differential testing](differential.md). It does not record MSPT and it does not start a client.
+`differentialCheck` is separate from `smokeTest` and from the benchmark tasks. It repeats loaded-chunk cases on disposable fixture copies and writes `run/differential/<report-id>/`. The command, the case list, and the status rules are in [differential testing](differential.md). It does not record MSPT and it does not start a client. After each server process exits, it reuses the smoke shutdown checks. Exit code 0 and `Saving chunks` are not enough. Gabbro runs also need `GABBRO_SHUTDOWN_COMPLETE` after a normal `stopServer()` return. Original BTA runs use the upstream shutdown checks and are not asked for Gabbro markers.

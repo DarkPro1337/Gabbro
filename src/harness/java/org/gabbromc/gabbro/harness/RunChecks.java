@@ -32,6 +32,31 @@ public final class RunChecks {
         }
     }
 
+    /**
+     * Differential server cases reuse the smoke shutdown checks. Original BTA uses
+     * {@link #requireRun}. Gabbro also needs a normal {@code stopServer()} return.
+     */
+    public static void requireDifferentialRun(String exitCode, String log, String host, String port, boolean gabbro) {
+        requireRun(exitCode, log, host, port);
+        if (gabbro) {
+            requireGabbroShutdown(log);
+        }
+    }
+
+    public static void requireGabbroShutdown(String log) {
+        if (log == null || log.isBlank()) {
+            throw new IllegalStateException("server log is empty");
+        }
+        int beginAt = log.indexOf("GABBRO_SHUTDOWN_BEGIN");
+        int stoppingAt = log.lastIndexOf("Stopping server");
+        int savingAt = log.lastIndexOf("Saving chunks");
+        int completeAt = log.indexOf("GABBRO_SHUTDOWN_COMPLETE");
+        if (beginAt < 0 || completeAt < 0 || !(beginAt < stoppingAt && stoppingAt < savingAt && savingAt < completeAt)) {
+            throw new IllegalStateException(
+                    "Shutdown begin, save, and normal stopServer return were not in order");
+        }
+    }
+
     public static void requirePlainBabric(String exitCode, String log, String host, String port) {
         requireRun(exitCode, log, host, port);
         if (log.contains("GABBRO_INITIALIZED") || log.contains("GABBRO_SHUTDOWN") || log.contains("halplibe")) {
@@ -54,10 +79,6 @@ public final class RunChecks {
         String initialized = "GABBRO_INITIALIZED version=" + modVersion + " bta=" + gameVersion;
         int initializedAt = log.indexOf(initialized);
         int doneAt = log.indexOf("Done (");
-        int beginAt = log.indexOf("GABBRO_SHUTDOWN_BEGIN");
-        int stoppingAt = log.lastIndexOf("Stopping server");
-        int savingAt = log.lastIndexOf("Saving chunks");
-        int completeAt = log.indexOf("GABBRO_SHUTDOWN_COMPLETE");
         if (initializedAt < 0 || initializedAt > doneAt) {
             throw new IllegalStateException("Missing " + initialized + " before the server became ready");
         }
@@ -71,10 +92,9 @@ public final class RunChecks {
         if (!log.contains("Compatibility level set to JAVA_17")) {
             throw new IllegalStateException("Mixin did not report compatibility level JAVA_17");
         }
-        if (beginAt < 0 || completeAt < 0 || !(beginAt < stoppingAt && stoppingAt < savingAt && savingAt < completeAt)) {
-            throw new IllegalStateException(
-                    "Shutdown begin, save, and normal stopServer return were not in order");
-        }
+        requireGabbroShutdown(log);
+        int savingAt = log.lastIndexOf("Saving chunks");
+        int completeAt = log.indexOf("GABBRO_SHUTDOWN_COMPLETE");
         int readyGenerated = requireGenerationCount(log, "ready", initializedAt, doneAt);
         int shutdownGenerated = requireGenerationCount(log, "shutdown", savingAt, completeAt);
         if (shutdownGenerated < readyGenerated) {

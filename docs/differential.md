@@ -28,8 +28,8 @@ The canonical text is the sorted observations. Its SHA-256 is stored next to tha
 | `passed` | The repetitions agree. Each compared observation matched an expected value or the other configurations that produce it |
 | `semantic-mismatch` | The runs repeated, then a compared observation differed |
 | `non-repeating` | Two repetitions of one configuration disagreed. This is not an optimization regression |
-| `failed` | The server or the case aborted. The detail names the log |
-| `incomplete` | A required observation is missing, or only one configuration produced it and no expected value was declared |
+| `failed` | The server or the case aborted, including a shutdown exception, a save failure, or another fatal smoke-test line. The detail names the log |
+| `incomplete` | A required observation is missing, shutdown markers are missing or out of order, or only one configuration produced a compared observation and no expected value was declared |
 | `unsupported` | A compared observation has no configuration that can produce it |
 
 `failed`, `incomplete`, and `non-repeating` are not reported as `passed` and are not labeled `semantic-mismatch`.
@@ -45,6 +45,8 @@ Define the case in the differential model:
 - Every excluded field and why it is outside the case.
 
 Pure cases, such as coordinate mapping and world bounds, run in `harnessTest` with no game JAR. A server case supplies an `AttemptSource` that launches through `ServerSessions` and reads back only the declared facts. Do not add a second process launcher, a protocol client, or a TestKit workload for this.
+
+A finished process is not a completed attempt. Exit code 0 is not evidence of a successful save: the pinned server can log `Caught throwable in shutdown sequence!` and still exit 0, and `Saving chunks` can appear before a later close or save failure. After `ServerSessions` returns, the case applies the same shutdown checks as `smokeTest`. Original BTA uses `RunChecks.requireRun`: loopback bind, `Done (`, `Stopping server`, then `Saving chunks`, with no fatal line. Gabbro also requires `GABBRO_SHUTDOWN_BEGIN`, `Stopping server`, `Saving chunks`, and `GABBRO_SHUTDOWN_COMPLETE` in that order. Original BTA is not asked for Gabbro markers. A missing ready line or `Saving chunks` stays `incomplete`. A fatal shutdown or save line is `failed`. Neither result is `passed`.
 
 Future optimization issues add their own cases. They keep the optimization flag off by default, and they do not turn the consistency diagnostic on during a performance session.
 
