@@ -60,6 +60,10 @@ class SessionManifestTest {
                 mode=formal
                 windows=none
                 loadedChunkLookup=false
+                observabilityLoop=false
+                observabilityPhases=false
+                observabilityPeriodic=false
+                observabilityReportSeconds=60
                 fixtureSetupMs=0
                 seed=gabbro-m2
                 viewDistance=10

@@ -522,6 +522,11 @@ public final class ProfileSession {
             workloadFile.put("startDiscrepancyMs", Long.toString(startGapMs()));
             workloadFile.put("stopDiscrepancyMs", Long.toString(stopGapMs()));
             workloadFile.put("loadedChunkLookup", Boolean.toString(LoadedChunkLookupFlag.enabled()));
+            ObservabilityFlags.Snapshot observability = ObservabilityFlags.current();
+            workloadFile.put("observabilityLoop", Boolean.toString(observability.loop()));
+            workloadFile.put("observabilityPhases", Boolean.toString(observability.phases()));
+            workloadFile.put("observabilityPeriodic", Boolean.toString(observability.periodic()));
+            workloadFile.put("observabilityReportSeconds", Long.toString(observability.reportSeconds()));
             if (failure != null && !"completed".equals(status)) {
                 workloadFile.put("reason", failure);
             }

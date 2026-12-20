@@ -28,6 +28,10 @@ public final class SessionManifest {
         "mode",
         "windows",
         "loadedChunkLookup",
+        "observabilityLoop",
+        "observabilityPhases",
+        "observabilityPeriodic",
+        "observabilityReportSeconds",
         "fixtureSetupMs",
         "seed",
         "viewDistance",
@@ -85,6 +89,14 @@ public final class SessionManifest {
         if (!loadedChunkLookup.equals("true") && !loadedChunkLookup.equals("false")) {
             throw new IllegalArgumentException("loadedChunkLookup must be true or false");
         }
+        requireBoolean(properties.getProperty("observabilityLoop"), "observabilityLoop");
+        requireBoolean(properties.getProperty("observabilityPhases"), "observabilityPhases");
+        requireBoolean(properties.getProperty("observabilityPeriodic"), "observabilityPeriodic");
+        DurationLimits.parseSeconds(
+                properties.getProperty("observabilityReportSeconds").trim(),
+                "observabilityReportSeconds",
+                1,
+                DurationLimits.MAX_SECONDS);
         String configs = properties.getProperty("configs").trim();
         BenchmarkConfig.parseConfigs(configs);
         String mode = properties.getProperty("mode").trim();
@@ -160,6 +172,13 @@ public final class SessionManifest {
             }
         } catch (NumberFormatException exception) {
             throw new IllegalArgumentException(name + " must be a non-negative integer");
+        }
+    }
+
+    private static void requireBoolean(String value, String name) {
+        String trimmed = value.trim();
+        if (!trimmed.equals("true") && !trimmed.equals("false")) {
+            throw new IllegalArgumentException(name + " must be true or false");
         }
     }
 

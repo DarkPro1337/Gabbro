@@ -807,6 +807,30 @@ fun rejectConsistencyDiagnostic() {
     }
 }
 
+fun observabilityArguments(): List<String> {
+    val arguments = mutableListOf<String>()
+    fun flag(property: String, argument: String) {
+        val value = findProperty(property) ?: return
+        if (value !is String || (value != "true" && value != "false")) {
+            throw GradleException("$property must be true or false")
+        }
+        arguments += argument
+        arguments += value
+    }
+    flag("gabbro.observability.loop", "--observability-loop-raw")
+    flag("gabbro.observability.phases", "--observability-phases-raw")
+    flag("gabbro.observability.periodic", "--observability-periodic-raw")
+    val report = findProperty("gabbro.observability.reportSeconds")
+    if (report != null) {
+        if (report !is String || !report.matches(Regex("[0-9]{1,18}"))) {
+            throw GradleException("gabbro.observability.reportSeconds must be an integer in range 1..86400")
+        }
+        arguments += "--observability-report-seconds-raw"
+        arguments += report
+    }
+    return arguments
+}
+
 fun loadedChunkLookupArguments(): List<String> {
     val setting = loadedChunkLookupSetting()
     return if (setting == null) {
@@ -1218,6 +1242,7 @@ tasks.register<JavaExec>("benchmark") {
                 arguments += supplied.second
             }
             arguments += loadedChunkLookupArguments()
+            arguments += observabilityArguments()
             rejectConsistencyDiagnostic()
             return arguments
         }
@@ -1255,7 +1280,7 @@ tasks.register<JavaExec>("profileSession") {
                 "--configs-raw", "gabbro", "--configs-supplied", "yes",
                 "--windows-raw", "0", "--windows-supplied", "no",
                 "--manual-raw", "true", "--manual-supplied", "yes",
-            ) + profileProbeArguments() + loadedChunkLookupArguments()
+            ) + profileProbeArguments() + loadedChunkLookupArguments() + observabilityArguments()
         }
     })
 }

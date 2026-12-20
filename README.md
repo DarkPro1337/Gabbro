@@ -69,6 +69,7 @@ The development tasks use disposable worlds under `run/`. They aren't intended f
 - [M2.2 findings](docs/benchmarks/m2.2-findings.md)
 - [Paired benchmark matrix](docs/benchmarks/matrix.md)
 - [Differential regression testing](docs/differential.md)
+- [Server-loop observability](docs/observability.md)
 
 ## License
 
