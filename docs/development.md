@@ -39,7 +39,7 @@ On each loop, outside `doTick()`, `run()` calls `NetworkListenThread.handleNetwo
 
 An entry interval is stored only when another `doTick()` begins. The last completed tick is in the duration mean and maximum, and in no interval. A second `begin` before `end` drops the open duration and still records the interval. `end` without an open tick records nothing. A zero interval sum is non-finite and is logged as `tps=n/a`.
 
-Optional loop, phase, and periodic records are documented in [server-loop observability](observability.md). Those flags are off by default. They do not change MSPT or `GABBRO_TICK_STATS`.
+Optional loop, phase, and periodic records are documented in [server-loop observability](observability.md). Those flags are off by default. They do not change MSPT or `GABBRO_TICK_STATS`. Measured overhead is in [the observability findings](benchmarks/server-loop-observability-findings.md).
 
 The M1 cold-start line was `count=101 meanMspt=65.838 max=5499.467 tps=20.012`. The durations sum to 6649.638 ms. Removing the maximum leaves 1150.171 ms across the other 100 ticks. One hundred entry intervals at 20.012 TPS sum to about 4997 ms, which is less than the 5499 ms maximum. That maximum cannot lie inside a recorded interval, so it is the final `doTick()`. That tick parses the stop command, and the loop then exits. It is a shutdown tick, not a startup tick. This explains that log. It is not a performance result.
 

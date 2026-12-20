@@ -4,7 +4,7 @@ This is diagnostic instrumentation. It is not a server optimization, and it does
 
 MSPT remains the active duration of `MinecraftServer.doTick()`. A slow tick remains a completed active tick strictly longer than 50 ms. Existing `over50ms` counts only those active durations.
 
-New collection is opt-in. Overhead has not been measured yet. Do not treat a default Gabbro launch as an observability session.
+New collection is opt-in. Measured overhead is in [the observability findings](benchmarks/server-loop-observability-findings.md). Do not treat a default Gabbro launch as an observability session.
 
 ## Configuration
 
@@ -41,7 +41,7 @@ On a dedicated Gabbro launch, add only the flags you intend to measure:
 -Dgabbro.observability.reportSeconds=60
 ```
 
-Add `-Dgabbro.observability.phases=true` when a slow tick or a long interval needs a phase split. Leave phases off for ordinary hosting until the overhead study is done.
+Add `-Dgabbro.observability.phases=true` when a slow tick or a long interval needs a phase split. Leave every observability flag off for ordinary hosting unless a diagnosis needs it. The unprofiled phases-on medians were about +0.3 to +0.5 ms mean MSPT on the tested workloads, with mixed pair signs. Those figures are not a hosting budget, and they are not zero overhead. Combined loop, phases, and periodic cost was not isolated.
 
 The process still writes lifetime `GABBRO_TICK_STATS` at shutdown. Periodic summaries are additional.
 
@@ -159,13 +159,28 @@ To correlate:
 
 A JFR run is a separate measurement. Do not mix profiled and unprofiled overhead numbers.
 
-## How to measure overhead
+## Measured overhead
 
-Compare the same candidate JAR with phases off and on. Hold JDK, flags, heap, GC, fixture, seed, view distance, and workload constant. Use fresh JVMs, equivalent fixture copies, and alternating order. Use the existing matrix runner. Keep JFR profiling in a separate matrix.
+The completed matrices are in [the observability findings](benchmarks/server-loop-observability-findings.md). They used the headless backend, 10 seconds of warmup, and 120 seconds of measurement. Effective TPS was 20.000 in every accepted session.
 
-Also compare the candidate with phases, loop, and periodic all off against the pre-change `dev` artifact. Disabled-path cost is not assumed to be zero: the mixin plugin reads the new properties, the server logs `GABBRO_OBS_CONFIG`, and `doTick()` calls an inactive observability object.
+Unprofiled phases on minus phases off, same candidate JAR, loop and periodic off:
 
-Report MSPT, p95, p99, effective TPS, slow ticks, GC, workload acceptance, and paired differences. Do not claim negligible overhead before those measurements exist.
+- Connected-idle median mean MSPT difference: +0.4775 ms
+- Spawn-neighborhood median mean MSPT difference: +0.323 ms
+
+Disabled candidate versus the pre-change baseline, flags absent:
+
+- Connected-idle median mean MSPT difference: +0.102 ms
+- Spawn-neighborhood median mean MSPT difference: +0.117 ms
+
+Profiled phases on minus phases off, JFR on, kept separate from the unprofiled tables:
+
+- Connected-idle median mean MSPT difference: +2.038 ms
+- Spawn-neighborhood median mean MSPT difference: +2.5495 ms
+
+Two pairs per workload are preliminary. They are not a significance test. Pair signs are mixed on the unprofiled matrices. Do not claim zero overhead, and do not mix profiled and unprofiled numbers. Combined overhead of loop, phases, and periodic reporting together was not isolated.
+
+Disabled-path cost is still not assumed to be zero: the mixin plugin reads the new properties, the server logs `GABBRO_OBS_CONFIG`, and `doTick()` calls an inactive observability object.
 
 ## Coverage limitations
 
@@ -174,12 +189,15 @@ Report MSPT, p95, p99, effective TPS, slow ticks, GC, workload acceptance, and p
 - `handleNetworkListenThread` RETURN does not run if the method throws. The next begin replaces the open sample.
 - Lighting time is the sum of `updatingLighting()` steps inside `doTick()`, not a separate lighting rewrite.
 - World init, the failed-start command loop, and `stopServer()` saves can run phase methods outside a tick. Those samples go to the outer-loop bucket. An open phase is recovered at the next tick begin or at shutdown.
-- Instrumentation overhead is unmeasured in this change.
+- Combined overhead of loop, phases, and periodic reporting together was not isolated by the completed matrices.
+- The playtest used an intentionally short autosave interval. That save frequency is not a normal hosting setting.
 - Issue #24 still needs a runtime correlation. These records make that investigation possible. They do not explain the twelve movement ticks.
 
 ## VPS verification
 
-Run these on Linux with the pinned upstream JAR, Babric zip, and published fixture. Do not treat a local Windows `harnessTest` as runtime verification.
+The candidate `f6707b8ce7714e5785d8c88118b518cb9d25c6a6` passed `check`, `smokeTest`, `differentialCheck` (4/4), a real BTA 8.0.1 client playtest, and graceful shutdown. The playtest and matrix record is [the observability findings](benchmarks/server-loop-observability-findings.md).
+
+To repeat the runtime checks, run these on Linux with the pinned upstream JAR, Babric zip, and published fixture. Do not treat a local Windows `harnessTest` as runtime verification.
 
 ```sh
 ./gradlew check
@@ -218,4 +236,4 @@ artifact=current
 
 Use `connected-idle` and `spawn-neighborhood`, fresh JVMs, fixture copies, and alternating order. Repeat with a second matrix that keeps JFR on. A third comparison should use `artifact=explicit` for the pre-change `dev` JAR against the candidate with observability flags absent.
 
-`clientBenchmarkMatrix` is documented in [the matrix runner](benchmarks/matrix.md). Headless runs require Linux x86_64.
+`clientBenchmarkMatrix` is documented in [the matrix runner](benchmarks/matrix.md). Headless runs require Linux x86_64. The completed matrices left loop and periodic off. They do not measure the combined cost of all three flags.
