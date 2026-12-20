@@ -16,6 +16,7 @@ import org.gabbromc.gabbro.harness.bench.ServerWorkspaces;
 import org.gabbromc.gabbro.harness.differential.Attempt;
 import org.gabbromc.gabbro.harness.differential.CaseDefinition;
 import org.gabbromc.gabbro.harness.differential.DifferentialRunner;
+import org.gabbromc.gabbro.harness.differential.DifferentialShutdown;
 import org.gabbromc.gabbro.harness.differential.LoadedChunkCases;
 import org.gabbromc.gabbro.harness.differential.Observation;
 import org.gabbromc.gabbro.harness.differential.ObservationSet;
@@ -235,13 +236,10 @@ public final class LoadedChunkDifferential {
             prepare(work, world, gabbro);
             List<String> command = command(gabbro, configuration.serverProperties);
             ServerSessions.Result result = ServerSessions.run(work, command, lines, markers);
-            if (result.exitCode != 0) {
-                return stop(Attempt.Execution.FAILED, configuration, repetition, artifact, fixtureIdentity, inputs,
-                        "exit " + result.exitCode + " log " + result.logFile);
-            }
-            if (!result.logText.contains("Done (") || !result.logText.contains("Saving chunks")) {
-                return stop(Attempt.Execution.INCOMPLETE, configuration, repetition, artifact, fixtureIdentity, inputs,
-                        "server finished without a ready save log " + result.logFile);
+            DifferentialShutdown.Result shutdown = DifferentialShutdown.inspect(
+                    result.exitCode, result.logText, gabbro, "127.0.0.1", PORT, result.logFile);
+            if (!shutdown.completed()) {
+                return stop(shutdown.execution, configuration, repetition, artifact, fixtureIdentity, inputs, shutdown.detail);
             }
             String effective = "unavailable";
             if (gabbro) {

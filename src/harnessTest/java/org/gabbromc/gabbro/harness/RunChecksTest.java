@@ -62,6 +62,27 @@ class RunChecksTest {
     }
 
     @Test
+    void differentialShutdownReusesSmokeChecksAndGabbroCompletion() {
+        RunChecks.requireDifferentialRun("0", healthyBody("35590"), "127.0.0.1", "35590", false);
+        RunChecks.requireDifferentialRun("0", gabbroLog().replace("35572", "35590"), "127.0.0.1", "35590", true);
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireDifferentialRun(
+                "0",
+                healthyBody("35590") + "Caught throwable in shutdown sequence!\n",
+                "127.0.0.1",
+                "35590",
+                false));
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireDifferentialRun(
+                "0",
+                gabbroLog().replace("35572", "35590").replace("GABBRO_SHUTDOWN_COMPLETE\n", ""),
+                "127.0.0.1",
+                "35590",
+                true));
+        RunChecks.requireGabbroShutdown(gabbroLog());
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroShutdown(
+                gabbroLog().replace("GABBRO_SHUTDOWN_BEGIN\n", "")));
+    }
+
+    @Test
     void gabbroRequiresInitializationBeforeReadyAndNormalReturnAfterSave() {
         RunChecks.requireGabbroRun("0", gabbroLog(), "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false");
 
