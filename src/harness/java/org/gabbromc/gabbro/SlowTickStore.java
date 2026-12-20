@@ -6,14 +6,22 @@ package org.gabbromc.gabbro;
  * keep collecting. A full store omits a new long interval. A later slow tick may replace a
  * stored long-interval record so near-budget interval jitter cannot permanently hide slow-tick
  * evidence. Lifetime counters keep omitted and sampled totals after a drain.
+ *
+ * <p>Publication uses one bounded window budget. Long intervals may consume only
+ * {@link #LONG_LOG_LIMIT} lines so a later slow tick can still be emitted. Unpublished stored
+ * records can be flushed at window end or shutdown, slow ticks first, without exceeding
+ * {@link #LOG_LIMIT}.
  */
 public final class SlowTickStore {
     public static final int CAPACITY = 32;
     public static final int LOG_LIMIT = 16;
+    public static final int LONG_LOG_LIMIT = 8;
 
     private final Record[] records = new Record[CAPACITY];
+    private final boolean[] published = new boolean[CAPACITY];
     private int size;
     private int logged;
+    private int longLogged;
     private int seen;
     private int omitted;
     private int sampled;
@@ -31,6 +39,8 @@ public final class SlowTickStore {
     private int periodLongStored;
     private int periodLongOmitted;
     private int periodLongSampled;
+    private int periodSlowLogged;
+    private int periodLongLogged;
 
     public SlowTickStore() {
         for (int i = 0; i < CAPACITY; i++) {
@@ -38,7 +48,12 @@ public final class SlowTickStore {
         }
     }
 
-    public boolean offer(Record source) {
+    /**
+     * Stores {@code source} when space or slow-tick replacement allows it.
+     *
+     * @return the stored index, or {@code -1} when the event is omitted
+     */
+    public int offer(Record source) {
         seen++;
         periodSeen++;
         if (source.slowTick) {
@@ -51,9 +66,10 @@ public final class SlowTickStore {
         }
         if (size < CAPACITY) {
             records[size].copyFrom(source);
+            published[size] = false;
             size++;
             countStored(source);
-            return true;
+            return size - 1;
         }
         if (source.slowTick) {
             int victim = firstLongInterval();
@@ -66,8 +82,9 @@ public final class SlowTickStore {
                     periodLongStored--;
                 }
                 records[victim].copyFrom(source);
+                published[victim] = false;
                 countStored(source);
-                return true;
+                return victim;
             }
         }
         omitted++;
@@ -79,15 +96,43 @@ public final class SlowTickStore {
             longOmitted++;
             periodLongOmitted++;
         }
-        return false;
+        return -1;
     }
 
-    public boolean shouldLog() {
+    public boolean shouldLog(boolean slowTick) {
         if (logged >= LOG_LIMIT) {
             return false;
         }
-        logged++;
-        return true;
+        if (!slowTick && longLogged >= LONG_LOG_LIMIT) {
+            return false;
+        }
+        return countLogged(slowTick);
+    }
+
+    /**
+     * Window-end and shutdown publication. Slow ticks have already been offered the reserved
+     * slots during the window; remaining budget may emit stored long intervals.
+     */
+    public boolean shouldFlush(boolean slowTick) {
+        if (logged >= LOG_LIMIT) {
+            return false;
+        }
+        return countLogged(slowTick);
+    }
+
+    public void markPublished(int index) {
+        if (index >= 0 && index < size) {
+            published[index] = true;
+        }
+    }
+
+    public int unpublishedIndex(boolean slowTick) {
+        for (int i = 0; i < size; i++) {
+            if (!published[i] && records[i].slowTick == slowTick) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public int size() {
@@ -166,6 +211,14 @@ public final class SlowTickStore {
         return periodLongSampled;
     }
 
+    public int periodSlowLogged() {
+        return periodSlowLogged;
+    }
+
+    public int periodLongLogged() {
+        return periodLongLogged;
+    }
+
     public Record record(int index) {
         return records[index];
     }
@@ -173,6 +226,7 @@ public final class SlowTickStore {
     public void drainPeriod() {
         size = 0;
         logged = 0;
+        longLogged = 0;
         periodSeen = 0;
         periodOmitted = 0;
         periodSampled = 0;
@@ -183,6 +237,11 @@ public final class SlowTickStore {
         periodLongStored = 0;
         periodLongOmitted = 0;
         periodLongSampled = 0;
+        periodSlowLogged = 0;
+        periodLongLogged = 0;
+        for (int i = 0; i < CAPACITY; i++) {
+            published[i] = false;
+        }
     }
 
     public void clear() {
@@ -194,6 +253,17 @@ public final class SlowTickStore {
         slowOmitted = 0;
         longSeen = 0;
         longOmitted = 0;
+    }
+
+    private boolean countLogged(boolean slowTick) {
+        logged++;
+        if (slowTick) {
+            periodSlowLogged++;
+        } else {
+            longLogged++;
+            periodLongLogged++;
+        }
+        return true;
     }
 
     private void countStored(Record source) {

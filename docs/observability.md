@@ -115,7 +115,7 @@ Autosave runs from `World.tick()` when `autosaveInterval * 20` is non-zero. Gabb
 
 ## Slow-tick and long-interval records
 
-When any observability flag is on, a slow tick writes `GABBRO_SLOW_TICK` if the per-period log budget remains. Ordinary ticks do not log and do not allocate a record object.
+When any observability flag is on, a slow tick writes `GABBRO_SLOW_TICK` if the window log budget remains. Ordinary ticks do not log and do not allocate a record object.
 
 ```text
 GABBRO_SLOW_TICK seq=42 wallMs=1730000000000 nano=123456789 activeMs=61.200 intervalMs=50.100 sleepMs=0.000 networkOuterMs=0.400 sendChunksMs=12.300 prepareChunkMs=8.000/1.500 generateMs=6.500/6.500 omitted=0
@@ -131,11 +131,11 @@ GABBRO_SLOW_TICK seq=42 wallMs=1730000000000 nano=123456789 activeMs=61.200 inte
 | `sleepMs`, `networkOuterMs`, `sendChunksMs` | Outer-loop work in the interval that ended at this tick's entry, when loop instrumentation is on |
 | phase `inclusive/exclusive` | Present when phases are on. Slow ticks carry active-tick phases. Long intervals carry outer-loop phases as `loopGenerateMs` and the same `loop` prefix on the other ids. Times are milliseconds |
 
-The store keeps 32 records and 16 log lines per diagnostic window. The window length is `reportSeconds`, including when periodic summaries are off. At the end of a window the store drains, the log budget resets, and later events can be stored and logged again. Lifetime `seen`, `omitted`, and `sampled` counts stay.
+The store keeps 32 records and 16 log lines per diagnostic window. During the window, long intervals may emit at most 8 of those lines, so reserved publication remains for slow ticks. The window length is `reportSeconds`, including when periodic summaries are off. At window end or shutdown, unpublished stored records are flushed, slow ticks first, and remaining budget may emit stored long intervals without exceeding the 16-line budget. Then the store drains, the log budget resets, and later events can be stored and logged again. Lifetime `seen`, `omitted`, and `sampled` counts stay.
 
-A full store omits a new long interval and increments `omitted`. A later slow tick may replace the oldest stored long-interval record; that replacement increments `sampled`. Near-budget interval jitter therefore cannot permanently hide slow-tick evidence. Ordinary ticks still do not allocate a record object.
+A full store omits a new long interval and increments `omitted`. A later slow tick may replace the oldest stored long-interval record; that replacement increments `sampled`. Near-budget interval jitter therefore cannot consume the whole publication budget or permanently hide slow-tick evidence. Ordinary ticks still do not allocate a record object.
 
-When periodic summaries are off, a window that saw events writes `GABBRO_OBS_EVENTS` with period and lifetime counters, then drains.
+When periodic summaries are off, a window that saw events writes `GABBRO_OBS_EVENTS` with period and lifetime counters, including `periodSlowLogged` and `periodLongLogged`, then drains.
 
 ## Periodic summaries
 
@@ -145,7 +145,7 @@ The summary uses a separate `TickStats` recorder. Count, mean, max, and `over50m
 
 Phase fields on the summary are period sums of inclusive and exclusive times. Active-tick and outer-loop buckets stay separate. They are not a partition of MSPT. Outer-loop `sendChunks` and packet compression often sit outside `doTick()`.
 
-Summary event counters are split the same way. `periodSlowSeen`, `periodLongOmitted`, and `periodLongSampled` cover the open period. `lifetimeSlowSeen`, `lifetimeLongIntervals`, and `lifetimeSampled` cover the process. `incompleteTicks` remains a lifetime count. Loop totals on the summary (`sleepMs`, `sendChunksMs`) also remain lifetime.
+Summary event counters are split the same way. `periodSlowSeen`, `periodLongOmitted`, `periodLongSampled`, `periodSlowLogged`, and `periodLongLogged` cover the open period. `lifetimeSlowSeen`, `lifetimeLongIntervals`, and `lifetimeSampled` cover the process. `incompleteTicks` remains a lifetime count. Loop totals on the summary (`sleepMs`, `sendChunksMs`) also remain lifetime.
 
 ## Timestamps, GC logs, and JFR
 

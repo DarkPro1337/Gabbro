@@ -209,6 +209,120 @@ class ServerObservabilityTest {
         }
         assertTrue(storedSlow);
         assertTrue(obs.slowTicks().sampled() > 0);
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("GABBRO_SLOW_TICK")));
+        assertTrue(obs.slowTicks().periodLongLogged() <= SlowTickStore.LONG_LOG_LIMIT);
+        assertEquals(1, obs.slowTicks().periodSlowLogged());
+        assertTrue(eventLineCount(lines) <= SlowTickStore.LOG_LIMIT);
+    }
+
+    @Test
+    void periodicSummariesStillEmitALateSlowTickAfterIntervalJitter() {
+        List<String> lines = new ArrayList<>();
+        ServerObservability.install(
+                new ObservabilityFlags.Snapshot(true, false, true, 60L),
+                new FakeClock(),
+                lines::add);
+        ServerObservability obs = ServerObservability.current();
+        exhaustIntervalLogBudget(obs);
+        long now = 50_000_001L * (SlowTickStore.CAPACITY + 5);
+        obs.onTickBegin(now);
+        obs.onTickEnd(now + TickStats.BUDGET_NANOS + 1L);
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("GABBRO_SLOW_TICK")));
+        obs.onShutdown();
+        String summary = lines.stream()
+                .filter(line -> line.startsWith("GABBRO_OBS_SUMMARY shutdown=true"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(summary.contains("periodSlowLogged=1"));
+        assertTrue(eventLineCount(lines) <= SlowTickStore.LOG_LIMIT);
+    }
+
+    @Test
+    void windowRotationAndShutdownStillPublishALateSlowTickWhenPeriodicIsOff() {
+        List<String> lines = new ArrayList<>();
+        FakeClock clock = new FakeClock();
+        ServerObservability.install(
+                new ObservabilityFlags.Snapshot(true, false, false, 2L),
+                clock,
+                lines::add);
+        ServerObservability obs = ServerObservability.current();
+        exhaustIntervalLogBudget(obs);
+        long slowStart = 50_000_001L * (SlowTickStore.CAPACITY + 5);
+        obs.onTickBegin(slowStart);
+        obs.onTickEnd(slowStart + TickStats.BUDGET_NANOS + 1L);
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("GABBRO_SLOW_TICK")));
+        assertTrue(eventLineCount(lines) <= SlowTickStore.LOG_LIMIT);
+
+        lines.clear();
+        obs.onTickBegin(2_000_000_000L);
+        obs.onTickEnd(2_010_000_000L);
+        String events = lines.stream()
+                .filter(line -> line.startsWith("GABBRO_OBS_EVENTS"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(events.contains("periodSlowLogged=1"));
+
+        lines.clear();
+        exhaustIntervalLogBudgetFrom(obs, 2_050_000_000L);
+        long secondSlow = 2_050_000_000L + 50_000_001L * (SlowTickStore.CAPACITY + 5);
+        obs.onTickBegin(secondSlow);
+        obs.onTickEnd(secondSlow + TickStats.BUDGET_NANOS + 1L);
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("GABBRO_SLOW_TICK")));
+
+        lines.clear();
+        clock.nanos = secondSlow + TickStats.BUDGET_NANOS + 1L;
+        obs.onShutdown();
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("GABBRO_OBS_EVENTS shutdown=true")));
+        assertTrue(eventLineCount(lines) <= SlowTickStore.LOG_LIMIT);
+    }
+
+    @Test
+    void shutdownFlushesUnpublishedStoredRecordsWithoutExceedingTheLogBudget() {
+        List<String> lines = new ArrayList<>();
+        FakeClock clock = new FakeClock();
+        ServerObservability.install(
+                new ObservabilityFlags.Snapshot(true, false, false, 60L),
+                clock,
+                lines::add);
+        ServerObservability obs = ServerObservability.current();
+        exhaustIntervalLogBudget(obs);
+        assertEquals(SlowTickStore.LONG_LOG_LIMIT, countPrefix(lines, "GABBRO_LONG_INTERVAL"));
+        clock.nanos = 50_000_001L * (SlowTickStore.CAPACITY + 4) + 5_000_000L;
+        obs.onShutdown();
+        assertTrue(countPrefix(lines, "GABBRO_LONG_INTERVAL") > SlowTickStore.LONG_LOG_LIMIT);
+        assertTrue(eventLineCount(lines) <= SlowTickStore.LOG_LIMIT);
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("GABBRO_OBS_EVENTS shutdown=true")));
+    }
+
+    private static void exhaustIntervalLogBudget(ServerObservability obs) {
+        exhaustIntervalLogBudgetFrom(obs, 0L);
+    }
+
+    private static void exhaustIntervalLogBudgetFrom(ServerObservability obs, long start) {
+        long now = start;
+        obs.onTickBegin(now);
+        obs.onTickEnd(now + 5_000_000L);
+        for (int i = 0; i < SlowTickStore.CAPACITY + 4; i++) {
+            now += 50_000_001L;
+            obs.onTickBegin(now);
+            obs.onTickEnd(now + 5_000_000L);
+        }
+        assertTrue(obs.slowTicks().periodLongLogged() <= SlowTickStore.LONG_LOG_LIMIT);
+        assertTrue(obs.slowTicks().periodLongSeen() > SlowTickStore.LONG_LOG_LIMIT);
+    }
+
+    private static int eventLineCount(List<String> lines) {
+        return countPrefix(lines, "GABBRO_SLOW_TICK") + countPrefix(lines, "GABBRO_LONG_INTERVAL");
+    }
+
+    private static int countPrefix(List<String> lines, String prefix) {
+        int count = 0;
+        for (String line : lines) {
+            if (line.startsWith(prefix)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     @Test

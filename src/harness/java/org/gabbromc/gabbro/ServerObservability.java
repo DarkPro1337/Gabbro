@@ -191,7 +191,7 @@ public final class ServerObservability {
             if (flags.periodic()) {
                 publishPeriod(now, false);
             } else {
-                rotateDiagnosticWindow(now);
+                rotateDiagnosticWindow(now, false);
             }
         }
     }
@@ -290,8 +290,9 @@ public final class ServerObservability {
         if (flags.periodic() && periodStarted) {
             publishPeriod(now, true);
         } else if (periodStarted) {
-            rotateDiagnosticWindow(now);
+            rotateDiagnosticWindow(now, true);
         } else if (slowTicks.omitted() > 0 || slowTicks.sampled() > 0 || slowTicks.size() > 0) {
+            flushUnpublished();
             log.accept(eventAccountingLine(true));
         }
         if (flags.loop()) {
@@ -349,15 +350,32 @@ public final class ServerObservability {
         } else {
             clearPhaseFields(scratch);
         }
-        boolean stored = slowTicks.offer(scratch);
-        if (stored && slowTicks.shouldLog()) {
+        int stored = slowTicks.offer(scratch);
+        if (stored >= 0 && slowTicks.shouldLog(slowTick)) {
+            slowTicks.markPublished(stored);
             log.accept(formatRecord(scratch));
-        } else if (!stored) {
-            // omitted is counted by the store; the period summary reports it
+        }
+    }
+
+    private void flushUnpublished() {
+        flushUnpublished(true);
+        flushUnpublished(false);
+    }
+
+    private void flushUnpublished(boolean slowTick) {
+        int index = slowTicks.unpublishedIndex(slowTick);
+        while (index >= 0) {
+            if (!slowTicks.shouldFlush(slowTick)) {
+                return;
+            }
+            slowTicks.markPublished(index);
+            log.accept(formatRecord(slowTicks.record(index)));
+            index = slowTicks.unpublishedIndex(slowTick);
         }
     }
 
     private void publishPeriod(long now, boolean shutdown) {
+        flushUnpublished();
         TickStats.Snapshot snapshot = periodStats.snapshot();
         StringBuilder line = new StringBuilder(256);
         line.append("GABBRO_OBS_SUMMARY");
@@ -380,6 +398,8 @@ public final class ServerObservability {
         line.append(" periodLongStored=").append(slowTicks.periodLongStored());
         line.append(" periodLongOmitted=").append(slowTicks.periodLongOmitted());
         line.append(" periodLongSampled=").append(slowTicks.periodLongSampled());
+        line.append(" periodSlowLogged=").append(slowTicks.periodSlowLogged());
+        line.append(" periodLongLogged=").append(slowTicks.periodLongLogged());
         line.append(" lifetimeLongIntervals=").append(longIntervals);
         line.append(" lifetimeSlowSeen=").append(slowTicks.slowSeen());
         line.append(" lifetimeSlowOmitted=").append(slowTicks.slowOmitted());
@@ -409,9 +429,10 @@ public final class ServerObservability {
         }
     }
 
-    private void rotateDiagnosticWindow(long now) {
+    private void rotateDiagnosticWindow(long now, boolean shutdown) {
+        flushUnpublished();
         if (slowTicks.periodSeen() > 0 || slowTicks.periodOmitted() > 0 || slowTicks.periodSampled() > 0) {
-            log.accept(eventAccountingLine(false));
+            log.accept(eventAccountingLine(shutdown));
         }
         periodLongIntervals = 0L;
         periodStarted = true;
@@ -486,6 +507,8 @@ public final class ServerObservability {
                 + " periodLongStored=" + slowTicks.periodLongStored()
                 + " periodLongOmitted=" + slowTicks.periodLongOmitted()
                 + " periodLongSampled=" + slowTicks.periodLongSampled()
+                + " periodSlowLogged=" + slowTicks.periodSlowLogged()
+                + " periodLongLogged=" + slowTicks.periodLongLogged()
                 + " lifetimeSlowSeen=" + slowTicks.slowSeen()
                 + " lifetimeSlowOmitted=" + slowTicks.slowOmitted()
                 + " lifetimeLongSeen=" + slowTicks.longSeen()
