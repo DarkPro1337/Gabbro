@@ -214,6 +214,37 @@ public final class RunChecks {
         }
     }
 
+    /**
+     * Enabled observability smoke: Gabbro lifecycle plus the requested config line, a periodic
+     * summary, and no Mixin injection failure after packet-class initialization.
+     */
+    public static void requireObservabilityRun(
+            String exitCode,
+            String log,
+            String host,
+            String port,
+            String modVersion,
+            String gameVersion,
+            String requestedLoadedChunkLookup,
+            String expectedConfig) {
+        requireGabbroRun(exitCode, log, host, port, modVersion, gameVersion, requestedLoadedChunkLookup);
+        if (expectedConfig == null || expectedConfig.isBlank()) {
+            throw new IllegalStateException("Expected observability config line is missing");
+        }
+        int initializedAt = log.indexOf("GABBRO_INITIALIZED");
+        int doneAt = log.indexOf("Done (");
+        int configAt = log.indexOf(expectedConfig);
+        if (configAt < 0 || configAt < initializedAt || configAt > doneAt) {
+            throw new IllegalStateException("Missing " + expectedConfig + " before the server became ready");
+        }
+        if (!log.contains("GABBRO_OBS_SUMMARY")) {
+            throw new IllegalStateException("Enabled periodic observability did not write GABBRO_OBS_SUMMARY");
+        }
+        if (log.contains("InvalidInjectionException") || log.contains("Mixin apply failed")) {
+            throw new IllegalStateException("Observability mixins failed to apply");
+        }
+    }
+
     public static void requireRetainedRegions(String retainedCount) {
         int retained;
         try {
@@ -319,6 +350,7 @@ public final class RunChecks {
             return true;
         }
         if (line.contains("InjectionError")
+                || line.contains("InvalidInjectionException")
                 || line.contains("Mixin apply failed")
                 || line.contains("Injection validation failed")
                 || line.contains("Critical injection failure")) {

@@ -1,5 +1,6 @@
 package org.gabbromc.gabbro.mixin;
 
+import net.minecraft.core.world.ProgressListener;
 import net.minecraft.core.world.chunk.Chunk;
 import net.minecraft.core.world.pos.ChunkPosc;
 import net.minecraft.server.world.chunk.provider.ChunkProviderServer;
@@ -79,7 +80,8 @@ abstract class ChunkProviderServerPhaseMixin {
             expect = 1,
             allow = 1,
             remap = false)
-    private void gabbro$beforeSaveChunks(boolean saveAll, CallbackInfoReturnable<Boolean> callback) {
+    private void gabbro$beforeSaveChunks(
+            boolean saveAll, ProgressListener listener, CallbackInfoReturnable<Boolean> callback) {
         begin(TickPhase.SAVE_CHUNKS);
     }
 
@@ -90,7 +92,8 @@ abstract class ChunkProviderServerPhaseMixin {
             expect = 2,
             allow = 2,
             remap = false)
-    private void gabbro$afterSaveChunks(boolean saveAll, CallbackInfoReturnable<Boolean> callback) {
+    private void gabbro$afterSaveChunks(
+            boolean saveAll, ProgressListener listener, CallbackInfoReturnable<Boolean> callback) {
         end(TickPhase.SAVE_CHUNKS);
     }
 

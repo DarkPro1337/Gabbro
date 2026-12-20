@@ -41,7 +41,7 @@ Gabbro is compiled for Java 17. Java 21 is the runtime I use for benchmarks; Jav
 ./gradlew smokeTest
 ```
 
-`harnessTest` can run without the BTA server files. `check` also verifies the game, loader and mod artifacts. `smokeTest` starts the original server, Babric without Gabbro, and Babric with Gabbro twice (cold, then warm on that world), then checks their shutdowns.
+`harnessTest` can run without the BTA server files. `check` also verifies the game, loader and mod artifacts. `smokeTest` starts the original server, Babric without Gabbro, Babric with Gabbro twice (cold, then warm on that world), and Gabbro once with observability enabled, then checks their shutdowns.
 
 To start a server and connect a BTA client locally:
 

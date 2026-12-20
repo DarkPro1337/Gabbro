@@ -15,8 +15,9 @@ The build coordinates are `org.gabbromc:gabbro:0.0.1-SNAPSHOT`. `build` writes `
 | `runOriginalServer` | `run/original-server` | `35565`, or `-Pgabbro.server.port=` | Cold when `baseline/level.dat` is absent, otherwise warm |
 | `runBabricServer` | `run/babric-server` | `35571` | Cold. The directory is recreated from the zip |
 | `runGabbroServer` | `run/gabbro-server` | `35572` | Cycle 1 cold. Cycle 2 warm on that world |
+| `runGabbroObservabilityServer` | `run/gabbro-observability-server` | `35573` | Cold, with loop, phases, and periodic on |
 
-`runBabricServer` and `runGabbroServer` delete their work directory at the start. The warm cycle is the second start inside the same `runGabbroServer` invocation.
+`runBabricServer` and `runGabbroServer` delete their work directory at the start. The warm cycle is the second start inside the same `runGabbroServer` invocation. `runGabbroObservabilityServer` also deletes its work directory, waits for `Done (`, writes one packet-id byte on loopback so packet classes initialize, then stops.
 
 Gabbro's generated `server.properties` sets `autosaveInterval=0`. The periodic save in `World.tick()` does not run when that interval times 20 is 0. The `stop` command still saves every world, and `stopServer()` saves again, so `level.dat_old` after a stop is that command's save, not the previous run's file. Cycle 2 checks that the log contains `Preparing level "baseline"` and that at least one `.mcr` file is byte-for-byte unchanged. An unchanged region hash only shows that some cycle 1 bytes were still on disk. It does not prove that the world loaded correctly or that every chunk persisted.
 

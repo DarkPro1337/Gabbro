@@ -85,6 +85,14 @@ class RunChecksTest {
     @Test
     void gabbroRequiresInitializationBeforeReadyAndNormalReturnAfterSave() {
         RunChecks.requireGabbroRun("0", gabbroLog(), "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
+                "0",
+                gabbroLog() + "org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: bad descriptor\n",
+                "127.0.0.1",
+                "35572",
+                "0.0.1-SNAPSHOT",
+                "8.0.1",
+                "false"));
 
         String reversed = gabbroLog().replace("GABBRO_SHUTDOWN_COMPLETE\n", "");
         assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
@@ -120,6 +128,42 @@ class RunChecksTest {
         String missingFlag = gabbroLog().replace("GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false\n", "");
         assertThrows(IllegalStateException.class, () -> RunChecks.requireGabbroRun(
                 "0", missingFlag, "127.0.0.1", "35572", "0.0.1-SNAPSHOT", "8.0.1", "false"));
+    }
+
+    @Test
+    void enabledObservabilityRequiresConfigSummaryAndCleanMixinApply() {
+        String enabled = gabbroLog()
+                .replace("GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false\n",
+                        "GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false\n"
+                                + "GABBRO_OBS_CONFIG loop=true phases=true periodic=true reportSeconds=1\n")
+                + "GABBRO_OBS_SUMMARY ticks=20\n";
+        RunChecks.requireObservabilityRun(
+                "0",
+                enabled,
+                "127.0.0.1",
+                "35572",
+                "0.0.1-SNAPSHOT",
+                "8.0.1",
+                "false",
+                "GABBRO_OBS_CONFIG loop=true phases=true periodic=true reportSeconds=1");
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireObservabilityRun(
+                "0",
+                gabbroLog(),
+                "127.0.0.1",
+                "35572",
+                "0.0.1-SNAPSHOT",
+                "8.0.1",
+                "false",
+                "GABBRO_OBS_CONFIG loop=true phases=true periodic=true reportSeconds=1"));
+        assertThrows(IllegalStateException.class, () -> RunChecks.requireObservabilityRun(
+                "0",
+                enabled.replace("GABBRO_OBS_SUMMARY ticks=20\n", ""),
+                "127.0.0.1",
+                "35572",
+                "0.0.1-SNAPSHOT",
+                "8.0.1",
+                "false",
+                "GABBRO_OBS_CONFIG loop=true phases=true periodic=true reportSeconds=1"));
     }
 
     @Test

@@ -14,6 +14,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * The seven-argument constructor builds the chunk payload and runs {@code Deflater} on the
  * calling thread. {@code PlayerServer.tickSendChunks()} is the verified dedicated-server caller.
  * Packet write on {@code NetworkManager}'s write thread is not this constructor.
+ *
+ * <p>{@code Packet}'s static initializer registers this class, so a client connection loads it
+ * on the connection read thread. Mixin applies the constructor hooks at that load. {@code HEAD}
+ * is before {@code super()}, so that handler must be static.
  */
 @Mixin(value = PacketBlockRegionUpdate.class, remap = false)
 abstract class PacketBlockRegionUpdateMixin {
@@ -24,7 +28,7 @@ abstract class PacketBlockRegionUpdateMixin {
             expect = 1,
             allow = 1,
             remap = false)
-    private void gabbro$beforeCompress(
+    private static void gabbro$beforeCompress(
             int x, int y, int z, int xSize, int ySize, int zSize, World world, CallbackInfo callback) {
         if (!GabbroServer.onServerThread()) {
             return;
@@ -39,7 +43,7 @@ abstract class PacketBlockRegionUpdateMixin {
             expect = 1,
             allow = 1,
             remap = false)
-    private void gabbro$afterCompress(
+    private static void gabbro$afterCompress(
             int x, int y, int z, int xSize, int ySize, int zSize, World world, CallbackInfo callback) {
         if (!GabbroServer.onServerThread()) {
             return;

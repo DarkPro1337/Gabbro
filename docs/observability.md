@@ -85,7 +85,7 @@ Unmatched samples stay unmatched. Startup sleep before the first tick is `unmatc
 
 ## Tick phases
 
-Phase mixins apply only when `gabbro.observability.phases=true`. Each hook is a HEAD/RETURN pair on a verified descriptor. Original control flow, exceptions, and thread ownership stay with the game.
+Phase mixins apply only when `gabbro.observability.phases=true`. Each hook is a HEAD/RETURN pair on a verified descriptor. Original control flow, exceptions, and thread ownership stay with the game. Mixin callback handlers take either no target arguments or every target argument, then `CallbackInfo` or `CallbackInfoReturnable`. A constructor `@At("HEAD")` handler is static because it runs before `super()`.
 
 | Id | Method | Inclusive boundary |
 | --- | --- | --- |
@@ -177,11 +177,15 @@ Run these on Linux with the pinned upstream JAR, Babric zip, and published fixtu
 ./gradlew differentialCheck
 ```
 
+`check` includes `ObservabilityMixinBytecodeTest`, which compares every new observability mixin to the pinned JAR: target descriptors, callback signatures, constructor `HEAD` staticness, and `require`/`expect`/`allow` counts.
+
+`smokeTest` still starts Gabbro with observability flags absent. It also runs `runGabbroObservabilityServer`: loop, phases, and periodic on, `reportSeconds=1`, then a loopback TCP probe that writes one packet-id byte so `Packet` initializes `PacketBlockRegionUpdate` on the connection read thread. That run requires `GABBRO_OBS_CONFIG loop=true phases=true periodic=true reportSeconds=1`, `GABBRO_OBS_SUMMARY`, and a clean Mixin apply.
+
 `differentialCheck` uses the published fixture as described in [differential testing](differential.md).
 
 Disabled runtime check: start Gabbro with no observability properties. Confirm `GABBRO_OBS_CONFIG loop=false phases=false periodic=false reportSeconds=60`, a normal `Done (` / `stop` cycle, and unchanged `GABBRO_TICK_STATS` form.
 
-Enabled runtime check: start with loop, phases, and periodic on, `reportSeconds=5`, bind to loopback, wait past one report interval, then `stop`. Confirm `GABBRO_OBS_SUMMARY` and that `GABBRO_TICK_STATS` still appears after `GABBRO_SHUTDOWN_COMPLETE`.
+Enabled runtime check: start with loop, phases, and periodic on, `reportSeconds=5`, bind to loopback, wait past one report interval, then `stop`. Confirm `GABBRO_OBS_SUMMARY` and that `GABBRO_TICK_STATS` still appears after `GABBRO_SHUTDOWN_COMPLETE`. Connect a BTA client, or at least complete the packet-class probe above, so `PacketBlockRegionUpdate` loads while phases are on.
 
 Generation and saving: use a disposable world with `autosaveInterval` left at the dedicated-server default, or set a short interval. Walk or otherwise request ungenerated chunks if a client is available. Confirm `generate` counts move with `GABBRO_CHUNK_GENERATION`, and that a later save or shutdown produces `saveWorld` / `saveChunk` phase fields when phases are on.
 
