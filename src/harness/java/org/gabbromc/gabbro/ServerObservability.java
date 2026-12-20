@@ -40,7 +40,12 @@ public final class ServerObservability {
     private final long[] periodInclusive = new long[TickPhase.values().length];
     private final long[] periodExclusive = new long[TickPhase.values().length];
     private final int[] periodCounts = new int[TickPhase.values().length];
+    private final long[] periodOuterInclusive = new long[TickPhase.values().length];
+    private final long[] periodOuterExclusive = new long[TickPhase.values().length];
+    private final int[] periodOuterCounts = new int[TickPhase.values().length];
     private int periodIncompletePhases;
+    private int periodOuterIncompletePhases;
+    private long periodLongIntervals;
 
     private boolean inTick;
     private boolean openTick;
@@ -77,6 +82,7 @@ public final class ServerObservability {
         this.flags = flags;
         this.clock = clock;
         this.log = log;
+        this.phases.setOuter(true);
     }
 
     public static void install(ObservabilityFlags.Snapshot flags, ObservabilityClock clock, Consumer<String> log) {
@@ -111,6 +117,8 @@ public final class ServerObservability {
             incompleteTicks++;
             phases.recover(now);
             openTick = false;
+        } else {
+            phases.recover(now);
         }
         if (hasBegin) {
             long interval = now - lastBeginNanos;
@@ -120,6 +128,7 @@ public final class ServerObservability {
                     && currentIntervalNanos > INTERVAL_BUDGET_NANOS
                     && lastActiveNanos <= TickStats.BUDGET_NANOS) {
                 longIntervals++;
+                periodLongIntervals++;
                 recordEvent(now, lastActiveNanos, true, false);
             }
         } else {
@@ -140,13 +149,17 @@ public final class ServerObservability {
         openTick = true;
         inTick = true;
         lastTickCompleted = false;
-        phases.recover(now);
+        if (flags.phases()) {
+            accumulatePeriodOuterPhases();
+        }
+        phases.resetOuterTotals();
         phases.resetTotals();
+        phases.setOuter(false);
+        if (!periodStarted) {
+            periodStarted = true;
+            periodStartedNanos = now;
+        }
         if (flags.periodic()) {
-            if (!periodStarted) {
-                periodStarted = true;
-                periodStartedNanos = now;
-            }
             periodStats.begin(now);
         }
     }
@@ -170,11 +183,16 @@ public final class ServerObservability {
         if (flags.phases()) {
             accumulatePeriodPhases();
         }
+        phases.setOuter(true);
         if (duration > TickStats.BUDGET_NANOS) {
             recordEvent(now, duration, false, true);
         }
-        if (flags.periodic() && periodStarted && now - periodStartedNanos >= reportNanos()) {
-            publishPeriod(now, false);
+        if (periodStarted && now - periodStartedNanos >= reportNanos()) {
+            if (flags.periodic()) {
+                publishPeriod(now, false);
+            } else {
+                rotateDiagnosticWindow(now);
+            }
         }
     }
 
@@ -264,12 +282,17 @@ public final class ServerObservability {
             openTick = false;
             inTick = false;
         }
+        if (flags.phases()) {
+            phases.recover(now);
+            accumulatePeriodOuterPhases();
+            phases.resetOuterTotals();
+        }
         if (flags.periodic() && periodStarted) {
             publishPeriod(now, true);
-        } else if (slowTicks.omitted() > 0 || slowTicks.size() > 0) {
-            log.accept("GABBRO_OBS_SLOW_TICKS stored=" + slowTicks.size()
-                    + " omitted=" + slowTicks.omitted()
-                    + " seen=" + slowTicks.seen());
+        } else if (periodStarted) {
+            rotateDiagnosticWindow(now);
+        } else if (slowTicks.omitted() > 0 || slowTicks.sampled() > 0 || slowTicks.size() > 0) {
+            log.accept(eventAccountingLine(true));
         }
         if (flags.loop()) {
             log.accept(loopSummaryLine());
@@ -301,7 +324,7 @@ public final class ServerObservability {
     }
 
     private void recordEvent(long now, long activeNanos, boolean longInterval, boolean slowTick) {
-        scratch.sequence = longInterval ? sequence - 1 : sequence;
+        scratch.sequence = sequence;
         scratch.wallClockMs = clock.currentTimeMillis();
         scratch.nanoTime = now;
         scratch.activeNanos = activeNanos;
@@ -312,18 +335,19 @@ public final class ServerObservability {
         scratch.sendChunksNanos = longInterval ? intervalSendChunksNanos : tickSendChunksNanos;
         scratch.slowTick = slowTick;
         scratch.longInterval = longInterval;
+        scratch.outerPhases = longInterval;
         if (flags.phases() && slowTick) {
             phases.copyInclusive(scratch.inclusiveNanos);
             phases.copyExclusive(scratch.exclusiveNanos);
             phases.copyCounts(scratch.counts);
             scratch.incompletePhases = phases.incomplete();
+        } else if (flags.phases() && longInterval) {
+            phases.copyOuterInclusive(scratch.inclusiveNanos);
+            phases.copyOuterExclusive(scratch.exclusiveNanos);
+            phases.copyOuterCounts(scratch.counts);
+            scratch.incompletePhases = phases.outerIncomplete();
         } else {
-            for (int i = 0; i < scratch.inclusiveNanos.length; i++) {
-                scratch.inclusiveNanos[i] = 0L;
-                scratch.exclusiveNanos[i] = 0L;
-                scratch.counts[i] = 0;
-            }
-            scratch.incompletePhases = 0;
+            clearPhaseFields(scratch);
         }
         boolean stored = slowTicks.offer(scratch);
         if (stored && slowTicks.shouldLog()) {
@@ -348,10 +372,20 @@ public final class ServerObservability {
         line.append(" over50ms=").append(snapshot.overBudget());
         line.append(" tps=").append(format(snapshot.ticksPerSecond()));
         line.append(" window=").append(snapshot.windowSize());
-        line.append(" longIntervals=").append(longIntervals);
-        line.append(" slowSeen=").append(slowTicks.seen());
-        line.append(" slowStored=").append(slowTicks.size());
-        line.append(" slowOmitted=").append(slowTicks.omitted());
+        line.append(" periodLongIntervals=").append(periodLongIntervals);
+        line.append(" periodSlowSeen=").append(slowTicks.periodSlowSeen());
+        line.append(" periodSlowStored=").append(slowTicks.periodSlowStored());
+        line.append(" periodSlowOmitted=").append(slowTicks.periodSlowOmitted());
+        line.append(" periodLongSeen=").append(slowTicks.periodLongSeen());
+        line.append(" periodLongStored=").append(slowTicks.periodLongStored());
+        line.append(" periodLongOmitted=").append(slowTicks.periodLongOmitted());
+        line.append(" periodLongSampled=").append(slowTicks.periodLongSampled());
+        line.append(" lifetimeLongIntervals=").append(longIntervals);
+        line.append(" lifetimeSlowSeen=").append(slowTicks.slowSeen());
+        line.append(" lifetimeSlowOmitted=").append(slowTicks.slowOmitted());
+        line.append(" lifetimeLongSeen=").append(slowTicks.longSeen());
+        line.append(" lifetimeLongOmitted=").append(slowTicks.longOmitted());
+        line.append(" lifetimeSampled=").append(slowTicks.sampled());
         line.append(" incompleteTicks=").append(incompleteTicks);
         if (flags.loop()) {
             line.append(" sleepMs=").append(formatMs(sleepNanos));
@@ -366,12 +400,23 @@ public final class ServerObservability {
         log.accept(line.toString());
         periodStats.reset();
         resetPeriodPhases();
+        periodLongIntervals = 0L;
         periodStarted = true;
         periodStartedNanos = now;
-        slowTicks.resetPeriodLogs();
+        slowTicks.drainPeriod();
         if (shutdown) {
             periodStarted = false;
         }
+    }
+
+    private void rotateDiagnosticWindow(long now) {
+        if (slowTicks.periodSeen() > 0 || slowTicks.periodOmitted() > 0 || slowTicks.periodSampled() > 0) {
+            log.accept(eventAccountingLine(false));
+        }
+        periodLongIntervals = 0L;
+        periodStarted = true;
+        periodStartedNanos = now;
+        slowTicks.drainPeriod();
     }
 
     private void accumulatePeriodPhases() {
@@ -384,26 +429,77 @@ public final class ServerObservability {
         periodIncompletePhases += phases.incomplete();
     }
 
+    private void accumulatePeriodOuterPhases() {
+        for (TickPhase phase : TickPhase.values()) {
+            int index = phase.ordinal();
+            periodOuterInclusive[index] += phases.outerInclusiveNanos(phase);
+            periodOuterExclusive[index] += phases.outerExclusiveNanos(phase);
+            periodOuterCounts[index] += phases.outerCount(phase);
+        }
+        periodOuterIncompletePhases += phases.outerIncomplete();
+    }
+
     private void resetPeriodPhases() {
         for (int i = 0; i < periodInclusive.length; i++) {
             periodInclusive[i] = 0L;
             periodExclusive[i] = 0L;
             periodCounts[i] = 0;
+            periodOuterInclusive[i] = 0L;
+            periodOuterExclusive[i] = 0L;
+            periodOuterCounts[i] = 0;
         }
         periodIncompletePhases = 0;
+        periodOuterIncompletePhases = 0;
     }
 
     private void appendPhases(StringBuilder line) {
         line.append(" incompletePhases=").append(periodIncompletePhases);
+        line.append(" outerIncompletePhases=").append(periodOuterIncompletePhases);
+        appendPhaseTotals(line, "", periodCounts, periodInclusive, periodExclusive);
+        appendPhaseTotals(line, "loop", periodOuterCounts, periodOuterInclusive, periodOuterExclusive);
+    }
+
+    private void appendPhaseTotals(
+            StringBuilder line, String prefix, int[] counts, long[] inclusive, long[] exclusive) {
         for (TickPhase phase : TickPhase.values()) {
             int index = phase.ordinal();
-            if (periodCounts[index] == 0) {
+            if (counts[index] == 0) {
                 continue;
             }
-            line.append(' ').append(phase.id()).append("Count=").append(periodCounts[index]);
-            line.append(' ').append(phase.id()).append("InclusiveMs=").append(formatMs(periodInclusive[index]));
-            line.append(' ').append(phase.id()).append("ExclusiveMs=").append(formatMs(periodExclusive[index]));
+            String id = prefix.isEmpty() ? phase.id() : prefix + capitalize(phase.id());
+            line.append(' ').append(id).append("Count=").append(counts[index]);
+            line.append(' ').append(id).append("InclusiveMs=").append(formatMs(inclusive[index]));
+            line.append(' ').append(id).append("ExclusiveMs=").append(formatMs(exclusive[index]));
         }
+    }
+
+    private static String capitalize(String id) {
+        return Character.toUpperCase(id.charAt(0)) + id.substring(1);
+    }
+
+    private String eventAccountingLine(boolean shutdown) {
+        return "GABBRO_OBS_EVENTS shutdown=" + shutdown
+                + " periodSlowSeen=" + slowTicks.periodSlowSeen()
+                + " periodSlowStored=" + slowTicks.periodSlowStored()
+                + " periodSlowOmitted=" + slowTicks.periodSlowOmitted()
+                + " periodLongSeen=" + slowTicks.periodLongSeen()
+                + " periodLongStored=" + slowTicks.periodLongStored()
+                + " periodLongOmitted=" + slowTicks.periodLongOmitted()
+                + " periodLongSampled=" + slowTicks.periodLongSampled()
+                + " lifetimeSlowSeen=" + slowTicks.slowSeen()
+                + " lifetimeSlowOmitted=" + slowTicks.slowOmitted()
+                + " lifetimeLongSeen=" + slowTicks.longSeen()
+                + " lifetimeLongOmitted=" + slowTicks.longOmitted()
+                + " lifetimeSampled=" + slowTicks.sampled();
+    }
+
+    private static void clearPhaseFields(SlowTickStore.Record record) {
+        for (int i = 0; i < record.inclusiveNanos.length; i++) {
+            record.inclusiveNanos[i] = 0L;
+            record.exclusiveNanos[i] = 0L;
+            record.counts[i] = 0;
+        }
+        record.incompletePhases = 0;
     }
 
     private String loopSummaryLine() {
@@ -429,14 +525,16 @@ public final class ServerObservability {
             line.append(" networkOuterMs=").append(formatMs(record.networkOuterNanos));
             line.append(" sendChunksMs=").append(formatMs(record.sendChunksNanos));
         }
-        if (flags.phases() && record.slowTick) {
+        if (flags.phases() && (record.slowTick || record.longInterval)) {
             line.append(" incompletePhases=").append(record.incompletePhases);
+            String prefix = record.outerPhases ? "loop" : "";
             for (TickPhase phase : TickPhase.values()) {
                 int index = phase.ordinal();
                 if (record.counts[index] == 0) {
                     continue;
                 }
-                line.append(' ').append(phase.id()).append("Ms=")
+                String id = prefix.isEmpty() ? phase.id() : prefix + capitalize(phase.id());
+                line.append(' ').append(id).append("Ms=")
                         .append(formatMs(record.inclusiveNanos[index]));
                 line.append('/').append(formatMs(record.exclusiveNanos[index]));
             }

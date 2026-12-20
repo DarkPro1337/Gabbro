@@ -59,4 +59,25 @@ class PhaseStackTest {
         assertEquals(12L, stack.inclusiveNanos(TickPhase.GENERATE));
         assertEquals(1, stack.incomplete());
     }
+
+    @Test
+    void outerTotalsStaySeparateFromTickTotals() {
+        PhaseStack stack = new PhaseStack();
+        stack.setOuter(true);
+        stack.begin(TickPhase.PREPARE_CHUNK, 0L);
+        stack.begin(TickPhase.GENERATE, 10L);
+        stack.endTop(TickPhase.GENERATE, 40L);
+        stack.endTop(TickPhase.PREPARE_CHUNK, 50L);
+        stack.setOuter(false);
+        stack.begin(TickPhase.GENERATE, 60L);
+        stack.endTop(TickPhase.GENERATE, 70L);
+
+        assertEquals(50L, stack.outerInclusiveNanos(TickPhase.PREPARE_CHUNK));
+        assertEquals(20L, stack.outerExclusiveNanos(TickPhase.PREPARE_CHUNK));
+        assertEquals(30L, stack.outerInclusiveNanos(TickPhase.GENERATE));
+        assertEquals(0, stack.count(TickPhase.PREPARE_CHUNK));
+        assertEquals(10L, stack.inclusiveNanos(TickPhase.GENERATE));
+        assertEquals(1, stack.count(TickPhase.GENERATE));
+        assertEquals(1, stack.outerCount(TickPhase.GENERATE));
+    }
 }

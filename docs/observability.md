@@ -107,6 +107,10 @@ Phase mixins apply only when `gabbro.observability.phases=true`. Each hook is a 
 
 `tickSendChunks` often prepares, decorates, and constructs compressed chunk packets outside `doTick()`. That work can lengthen a tick-entry interval without increasing MSPT. Generation during world init is outside the tick loop.
 
+Phase totals are kept in two buckets. Active-tick samples close while `doTick()` is open. Outer-loop samples close while it is not, including `tickSendChunks()`, world init, and shutdown saves. Tick entry accumulates the completed outer-loop bucket, then clears it. It does not discard those samples. Nested inclusive and exclusive accounting is the same in both buckets, so a child is not added twice.
+
+Periodic summaries print active-tick fields as `generateCount` and outer-loop fields as `loopGenerateCount`, and the same pattern for the other phases. Adding the two inclusive times is not MSPT.
+
 Autosave runs from `World.tick()` when `autosaveInterval * 20` is non-zero. Gabbro's development `server.properties` sets `autosaveInterval=0`, so idle benchmark windows do not include that periodic save. Shutdown still saves through `stopServer()`.
 
 ## Slow-tick and long-interval records
@@ -119,15 +123,19 @@ GABBRO_SLOW_TICK seq=42 wallMs=1730000000000 nano=123456789 activeMs=61.200 inte
 
 | Field | Meaning |
 | --- | --- |
-| `seq` | Tick sequence, starting at 1 on the first observed `doTick()` entry |
+| `seq` | For `GABBRO_SLOW_TICK`, the slow tick itself. For `GABBRO_LONG_INTERVAL`, the completed tick whose following entry interval was long. Sequence starts at 1 on the first observed `doTick()` entry |
 | `wallMs` | `System.currentTimeMillis()` at the observation. Use this to find the nearby server-log timestamp |
 | `nano` | `System.nanoTime()` at the same observation. Use this for durations. It is not Unix time |
 | `activeMs` | Active `doTick()` duration of that tick |
 | `intervalMs` | Entry interval from the previous tick. `n/a` when no previous entry exists |
 | `sleepMs`, `networkOuterMs`, `sendChunksMs` | Outer-loop work in the interval that ended at this tick's entry, when loop instrumentation is on |
-| phase `inclusive/exclusive` | Present when phases are on. Times are milliseconds |
+| phase `inclusive/exclusive` | Present when phases are on. Slow ticks carry active-tick phases. Long intervals carry outer-loop phases as `loopGenerateMs` and the same `loop` prefix on the other ids. Times are milliseconds |
 
-The store keeps 32 records. After 16 logs in a report period, further events stay in the store if space remains. A full store increments `omitted` and does not overwrite an earlier record. Periodic summaries and shutdown report `slowOmitted`.
+The store keeps 32 records and 16 log lines per diagnostic window. The window length is `reportSeconds`, including when periodic summaries are off. At the end of a window the store drains, the log budget resets, and later events can be stored and logged again. Lifetime `seen`, `omitted`, and `sampled` counts stay.
+
+A full store omits a new long interval and increments `omitted`. A later slow tick may replace the oldest stored long-interval record; that replacement increments `sampled`. Near-budget interval jitter therefore cannot permanently hide slow-tick evidence. Ordinary ticks still do not allocate a record object.
+
+When periodic summaries are off, a window that saw events writes `GABBRO_OBS_EVENTS` with period and lifetime counters, then drains.
 
 ## Periodic summaries
 
@@ -135,7 +143,9 @@ When `gabbro.observability.periodic=true`, the server writes `GABBRO_OBS_SUMMARY
 
 The summary uses a separate `TickStats` recorder. Count, mean, max, and `over50ms` cover every completed tick in the period. Percentiles use the last 4096 completed ticks of that period, nearest-rank `ceil(fraction * n) - 1`. TPS uses entry intervals recorded in the period. The last tick of a period can be in the duration sample and in no interval, the same limitation as lifetime TPS.
 
-Phase fields on the summary are period sums of inclusive and exclusive times. They are not a partition of MSPT. Outer-loop `sendChunks` and packet compression often sit outside `doTick()`.
+Phase fields on the summary are period sums of inclusive and exclusive times. Active-tick and outer-loop buckets stay separate. They are not a partition of MSPT. Outer-loop `sendChunks` and packet compression often sit outside `doTick()`.
+
+Summary event counters are split the same way. `periodSlowSeen`, `periodLongOmitted`, and `periodLongSampled` cover the open period. `lifetimeSlowSeen`, `lifetimeLongIntervals`, and `lifetimeSampled` cover the process. `incompleteTicks` remains a lifetime count. Loop totals on the summary (`sleepMs`, `sendChunksMs`) also remain lifetime.
 
 ## Timestamps, GC logs, and JFR
 
@@ -163,7 +173,7 @@ Report MSPT, p95, p99, effective TPS, slow ticks, GC, workload acceptance, and p
 - `ChunkLoaderRegionAsync` exists in the JAR. The dedicated server storage path inspected here constructs `ChunkLoaderRegion`.
 - `handleNetworkListenThread` RETURN does not run if the method throws. The next begin replaces the open sample.
 - Lighting time is the sum of `updatingLighting()` steps inside `doTick()`, not a separate lighting rewrite.
-- World init, the failed-start command loop, and `stopServer()` saves can run phase methods outside a tick. Those samples are recovered at the next tick begin or at shutdown if a phase was left open.
+- World init, the failed-start command loop, and `stopServer()` saves can run phase methods outside a tick. Those samples go to the outer-loop bucket. An open phase is recovered at the next tick begin or at shutdown.
 - Instrumentation overhead is unmeasured in this change.
 - Issue #24 still needs a runtime correlation. These records make that investigation possible. They do not explain the twelve movement ticks.
 
