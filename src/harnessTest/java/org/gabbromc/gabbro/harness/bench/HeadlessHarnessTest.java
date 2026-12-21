@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -257,34 +260,93 @@ class HeadlessHarnessTest {
     }
 
     @Test
+    void secondPublishKeepsAnAlreadyValidJar(@TempDir Path workDir) throws Exception {
+        Path vanilla = workDir.resolve("vanilla.jar");
+        Path overlay = workDir.resolve("overlay.jar");
+        Files.createDirectories(workDir.resolve("nested"));
+        Path merged = workDir.resolve("merged.jar");
+        Path equivalent = workDir.resolve("nested").resolve("..").resolve("merged.jar");
+        writeJar(vanilla, Map.of("a.class", "vanilla"));
+        writeJar(overlay, Map.of("a.class", "bta"));
+        HeadlessGameJar.publish(vanilla, overlay, merged);
+        FileTime jarModified = Files.getLastModifiedTime(merged);
+        FileTime stampModified = Files.getLastModifiedTime(HeadlessGameJar.stampPath(merged));
+        HeadlessGameJar.publish(vanilla, overlay, equivalent);
+        assertEquals(jarModified, Files.getLastModifiedTime(merged));
+        assertEquals(stampModified, Files.getLastModifiedTime(HeadlessGameJar.stampPath(merged)));
+        assertTrue(HeadlessGameJar.current(equivalent, vanilla, overlay));
+        assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
+    }
+
+    @Test
+    void publishRecoversAfterAFailedAttempt(@TempDir Path workDir) throws Exception {
+        Path vanilla = workDir.resolve("vanilla.jar");
+        Path overlay = workDir.resolve("overlay.jar");
+        Path merged = workDir.resolve("merged.jar");
+        writeJar(vanilla, Map.of("a.class", "vanilla"));
+        writeJar(overlay, Map.of("a.class", "bta"));
+        Files.createDirectory(merged);
+        assertThrows(java.io.IOException.class, () -> HeadlessGameJar.publish(vanilla, overlay, merged));
+        assertNoPartialFiles(workDir);
+        Files.delete(merged);
+        HeadlessGameJar.publish(vanilla, overlay, merged);
+        assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
+        assertNoPartialFiles(workDir);
+    }
+
+    @Test
+    void failedPublishRemovesPartialFiles(@TempDir Path workDir) throws Exception {
+        Path vanilla = workDir.resolve("vanilla.jar");
+        Path overlay = workDir.resolve("overlay.jar");
+        Path merged = workDir.resolve("merged");
+        writeJar(vanilla, Map.of("a.class", "vanilla"));
+        writeJar(overlay, Map.of("a.class", "bta"));
+        Files.createDirectory(merged);
+        assertThrows(java.io.IOException.class, () -> HeadlessGameJar.publish(vanilla, overlay, merged));
+        assertNoPartialFiles(workDir);
+    }
+
+    @Test
     void concurrentPublishDoesNotShareAPartialJar(@TempDir Path workDir) throws Exception {
         Path vanilla = workDir.resolve("vanilla.jar");
         Path overlay = workDir.resolve("overlay.jar");
         Path merged = workDir.resolve("merged.jar");
         writeJar(vanilla, Map.of("a.class", "vanilla"));
         writeJar(overlay, Map.of("a.class", "bta"));
-        Thread first = new Thread(() -> {
-            try {
-                HeadlessGameJar.publish(vanilla, overlay, merged);
-            } catch (Exception exception) {
-                throw new RuntimeException(exception);
-            }
-        });
-        Thread second = new Thread(() -> {
-            try {
-                HeadlessGameJar.publish(vanilla, overlay, merged);
-            } catch (Exception exception) {
-                throw new RuntimeException(exception);
-            }
-        });
+        List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        Thread first = publisher(vanilla, overlay, merged, failures);
+        Thread second = publisher(vanilla, overlay, merged, failures);
         first.start();
         second.start();
         first.join();
         second.join();
+        rethrowPublishFailures(failures);
         assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
-        try (var listing = Files.list(workDir)) {
-            assertEquals(List.of(), listing.filter(path -> path.getFileName().toString().endsWith(".partial")).toList());
+        assertNoPartialFiles(workDir);
+    }
+
+    @Test
+    void concurrentProcessesPublishOneConsistentGameJar(@TempDir Path workDir) throws Exception {
+        Path vanilla = workDir.resolve("vanilla.jar");
+        Path overlay = workDir.resolve("overlay.jar");
+        Path merged = workDir.resolve("merged.jar");
+        writeJar(vanilla, Map.of("a.class", "vanilla"));
+        writeJar(overlay, Map.of("a.class", "bta"));
+        Process first = null;
+        Process second = null;
+        try {
+            first = publisherProcess(workDir, "first", vanilla, overlay, merged);
+            second = publisherProcess(workDir, "second", vanilla, overlay, merged);
+            assertTrue(first.waitFor(60, TimeUnit.SECONDS), "first publisher did not exit\n" + publisherOutput(workDir, "first"));
+            assertTrue(second.waitFor(60, TimeUnit.SECONDS), "second publisher did not exit\n" + publisherOutput(workDir, "second"));
+            assertEquals(0, first.exitValue(), publisherOutput(workDir, "first"));
+            assertEquals(0, second.exitValue(), publisherOutput(workDir, "second"));
+        } finally {
+            destroy(first);
+            destroy(second);
         }
+        assertTrue(HeadlessGameJar.current(merged, vanilla, overlay));
+        assertNoPartialFiles(workDir);
     }
 
     @Test
@@ -374,6 +436,65 @@ class HeadlessHarnessTest {
             "--prism-supplied", "yes"
         }));
         assertTrue(prismJfr.getMessage().contains("client JFR"));
+    }
+
+    private static Thread publisher(Path vanilla, Path overlay, Path merged, List<Throwable> failures) {
+        return new Thread(() -> {
+            try {
+                HeadlessGameJar.publish(vanilla, overlay, merged);
+            } catch (Throwable thrown) {
+                failures.add(thrown);
+            }
+        });
+    }
+
+    private static void rethrowPublishFailures(List<Throwable> failures) throws Exception {
+        if (failures.isEmpty()) {
+            return;
+        }
+        Throwable primary = failures.get(0);
+        for (int index = 1; index < failures.size(); index++) {
+            primary.addSuppressed(failures.get(index));
+        }
+        if (primary instanceof Exception exception) {
+            throw exception;
+        }
+        if (primary instanceof Error error) {
+            throw error;
+        }
+        throw new RuntimeException(primary);
+    }
+
+    private static Process publisherProcess(
+            Path workDir, String name, Path vanilla, Path overlay, Path merged) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(
+                javaBinary(),
+                "-cp",
+                classpath(),
+                HeadlessPublishProbe.class.getName(),
+                vanilla.toString(),
+                overlay.toString(),
+                merged.toString());
+        builder.redirectOutput(workDir.resolve(name + ".log").toFile());
+        builder.redirectErrorStream(true);
+        return builder.start();
+    }
+
+    private static String publisherOutput(Path workDir, String name) throws Exception {
+        Path log = workDir.resolve(name + ".log");
+        return Files.isRegularFile(log) ? Files.readString(log) : "";
+    }
+
+    private static void destroy(Process process) {
+        if (process != null && process.isAlive()) {
+            process.destroyForcibly();
+        }
+    }
+
+    private static void assertNoPartialFiles(Path workDir) throws Exception {
+        try (var listing = Files.list(workDir)) {
+            assertEquals(List.of(), listing.filter(path -> path.getFileName().toString().endsWith(".partial")).toList());
+        }
     }
 
     private static String javaBinary() {

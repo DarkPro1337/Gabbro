@@ -4,29 +4,49 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   portable:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
       - name: Make the Gradle wrapper executable
+        if: runner.os == 'Linux'
         run: chmod +x gradlew
       - name: Reject tracked game binaries
+        shell: bash
         run: |
           if git ls-files | grep -E '(^|/)(upstream/|decompiled/|vineflower-.*\.jar$|.*bta.*\.jar$)'; then
             echo "Proprietary upstream content is tracked. This workflow does not publish or cache it."
             exit 1
           fi
       - name: Run checks that do not need the game JAR
+        if: runner.os != 'Windows'
         run: ./gradlew harnessTest --no-daemon
+      - name: Run checks that do not need the game JAR
+        if: runner.os == 'Windows'
+        run: .\gradlew.bat harnessTest --no-daemon
       - name: Run full verification when local artifacts are already present
+        shell: bash
         run: |
           if [ -f upstream/jars/bta.v8.0.1.server.jar ] && [ -f upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip ]; then
-            ./gradlew check --no-daemon
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              ./gradlew.bat check --no-daemon
+            else
+              ./gradlew check --no-daemon
+            fi
           else
             echo "The BTA server JAR and Babric zip are local inputs. This workflow does not download or cache them."
           fi
