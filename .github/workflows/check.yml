@@ -12,11 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            gradle: ./gradlew
-          - os: windows-latest
-            gradle: gradlew.bat
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,12 +33,20 @@ jobs:
             exit 1
           fi
       - name: Run checks that do not need the game JAR
-        run: ${{ matrix.gradle }} harnessTest --no-daemon
+        if: runner.os != 'Windows'
+        run: ./gradlew harnessTest --no-daemon
+      - name: Run checks that do not need the game JAR
+        if: runner.os == 'Windows'
+        run: .\gradlew.bat harnessTest --no-daemon
       - name: Run full verification when local artifacts are already present
         shell: bash
         run: |
           if [ -f upstream/jars/bta.v8.0.1.server.jar ] && [ -f upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip ]; then
-            ${{ matrix.gradle }} check --no-daemon
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              ./gradlew.bat check --no-daemon
+            else
+              ./gradlew check --no-daemon
+            fi
           else
             echo "The BTA server JAR and Babric zip are local inputs. This workflow does not download or cache them."
           fi
