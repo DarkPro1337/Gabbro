@@ -1,6 +1,6 @@
 # Aether lighting findings
 
-This note preserves diagnostic evidence from two manual Durka alpha sessions on 21 Dec 2026. It is not an optimization result. The sessions were not equivalent workloads. They do not establish an MSPT improvement or regression.
+This note preserves diagnostic evidence from two manual Aether playtest sessions on 21 Dec 2026. It is not an optimization result. The sessions were not equivalent workloads. They do not establish an MSPT improvement or regression.
 
 Sentences below are observed facts unless they are marked as an interpretation or a hypothesis.
 
@@ -15,12 +15,12 @@ Raw JFR recordings, world data, and the original server logs stay local. They ar
 
 ## Recording identities
 
-The local filenames map as follows. The mapping was checked against the server logs and the JFR identity events.
+The local artifacts map as follows. The mapping was checked against the server logs and the JFR identity events. SHA-256 values identify the original bytes.
 
-| Local file | Identity |
+| Artifact | Identity |
 | --- | --- |
-| `durka.log` | Lookup off. Start 19:50:01 UTC. `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false`. SHA-256 `31960083D30EBE1AD92775E133C82E7FDED51E30CA4585BB3528E6491F2F64E0` |
-| `durka-optimized.log` | Lookup on. Start 20:17:09 UTC. `enabled=true`, then `applied=true`. SHA-256 `4B635D283518C93535183D85E20E7341EEEBA9E8C4A1ADC4D5AC21376387B977` |
+| Lookup-off server log | Lookup off. Start 19:50:01 UTC. `GABBRO_OPTIMIZATION id=loaded-chunk-lookup enabled=false`. SHA-256 `31960083D30EBE1AD92775E133C82E7FDED51E30CA4585BB3528E6491F2F64E0` |
+| Lookup-on server log | Lookup on. Start 20:17:09 UTC. `enabled=true`, then `applied=true`. SHA-256 `4B635D283518C93535183D85E20E7341EEEBA9E8C4A1ADC4D5AC21376387B977` |
 | `aether-lighting.jfr` | Recording name `aether-lighting`, destination `/home/artem/aether-lighting.jfr`, pid 962042, JVM start 19:50:00.392 UTC, `loaded-chunk-lookup=false`. SHA-256 `CFDFE493E338CA4C8DF00F9A41E82AAEDE8CF25C83E8A022650530E54D27F88B` |
 | `aether-lighting-optimized.jfr` | Recording name `aether-lighting-optimized`, destination `/home/artem/aether-lighting-optimized.jfr`, pid 962865, JVM start 20:17:08.017 UTC, `loaded-chunk-lookup=true`. SHA-256 `D07F685CA780F289F4287A62E0CB1F8B7D7793B53D679726DCC7FC5FB9B9C5AA` |
 
@@ -30,7 +30,7 @@ Gabbro revision `79f296a9a6536d7335707d438fb09f003e6f3aa5`. The server logs do n
 
 | Item | Lookup off | Lookup on |
 | --- | --- | --- |
-| Server log | local `durka.log` | local `durka-optimized.log` |
+| Server log | lookup-off server log | lookup-on server log |
 | JFR file | local `aether-lighting.jfr` | local `aether-lighting-optimized.jfr` |
 | JVM start | 2026-12-21 19:50:00.392 UTC, pid 962042 | 2026-12-21 20:17:08.017 UTC, pid 962865 |
 | Server start | 19:50:01 UTC | 20:17:09 UTC |
@@ -47,7 +47,7 @@ Common environment, from the JFR JVM, OS, CPU, and memory events:
 - `-Dgabbro.observability.loop=true -Dgabbro.observability.phases=true -Dgabbro.observability.periodic=true -Dgabbro.observability.reportSeconds=15`
 - 6 cores, 6 hardware threads, Haswell
 - 11.4 GB RAM
-- Server path `/home/artem/servers/durka-alpha-test`
+- Server: dedicated directory on the Polystirol alpha server
 - Bind address in the playtest notes: `127.0.0.1:35574`
 - Fabric Loader 0.18.4-bta.11, Minecraft 8.0.1, Gabbro 0.0.1-SNAPSHOT
 - Mods included `aether 1.1.2`, `better_with_hands 1.0.3+8.0.1`, `betterbattletowers 5.0.6+8.0.1`, `betterwithbackpacks 1.2.0-8.0`, `catalyst-all 3.2.4`, `halplibe 6.2.0+8.0.1`, `ironfurnaces 2.0.1+8.0`, `redstonetweaks 2.0.0+8.0.1`, `uselessnumerical 1.1.1`
@@ -186,7 +186,7 @@ Lookup on:
 
 The weights are JFR sampler estimates, not measured allocated bytes. The lookup-on callback sample count, `isBlockLoaded` containment, and total sampled weight were independently confirmed.
 
-The M2.2 flag-on TestKit windows recorded 229 and 252 `CallbackInfoReturnable` samples. The later callback matrix recorded 107 and 110 control samples. The Durka lookup-on recording is a different workload and a much higher sample count. That is evidence that the callback allocation remains present under lighting and generation. It is not evidence that removing it improves MSPT.
+The M2.2 flag-on TestKit windows recorded 229 and 252 `CallbackInfoReturnable` samples. The later callback matrix recorded 107 and 110 control samples. The Aether playtest lookup-on recording is a different workload and a much higher sample count. That is evidence that the callback allocation remains present under lighting and generation. It is not evidence that removing it improves MSPT.
 
 ## GC observations
 
@@ -223,7 +223,7 @@ The capped-mob radius scan (#39), NBT write buffering (#40), overlapping spawn-e
 3. Count requested, covered, visited, and changed light cells, saturated-source neighbor reads, and drain slices per tick, in diagnostic runs only.
 4. Compare current enabled lookup against the preserved callback-free enabled lookup on an equivalent workload (#37). Keep that comparison separate from this lighting investigation and from flag-off against flag-on.
 5. Keep JFR diagnosis separate from unprofiled MSPT sessions. Count inclusive samples with every recorded stack frame.
-6. Do not treat these two manual Durka sessions as an MSPT comparison, and do not change optimization defaults from this note.
+6. Do not treat these two manual Aether playtest sessions as an MSPT comparison, and do not change optimization defaults from this note.
 
 ## Limitations
 

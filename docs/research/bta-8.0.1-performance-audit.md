@@ -12,7 +12,7 @@ Gabbro tracking, added when this note was committed. The audit text is the 21 De
 | 4 | Duplicate spawn-eligibility probes | #41 |
 | 5 | Global tile-entity scans during chunk streaming | #42 |
 
-Lighting from this audit is consolidated into #36. The 21 Dec 2026 Durka sessions are not evidence in this audit. They are preserved in `docs/benchmarks/aether-lighting-findings.md`. The callback-free lookup comparison is #37 and is not one of these five leads. Comments on #18, #20, #21, #27, and #33 were added after the audit and do not change the conclusions those issues already had.
+Lighting from this audit is consolidated into #36. The 21 Dec 2026 Aether playtest sessions are not evidence in this audit. They are preserved in `docs/benchmarks/aether-lighting-findings.md`. The callback-free lookup comparison is #37 and is not one of these five leads. Comments on #18, #20, #21, #27, and #33 were added after the audit and do not change the conclusions those issues already had.
 
 The pinned server JAR SHA-256 cited below is `8a148b80ee71f54c328a5a0b9d4859ed6ff5310d3317405a14e74357da940106`, matching `upstream.lock`. Hash equality identifies bytes, not distribution rights.
 
