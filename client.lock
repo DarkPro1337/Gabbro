@@ -1,0 +1,33 @@
+# Local BTA 8.0.1 client JAR used to compile and launch Gabbro TestKit.
+# The build verifies this file. It does not download it.
+# Provenance: the jarmod named by bta_fabric_instance_8.0.1.zip
+# patches/custom.jarmod.bta.json, which points at
+# https://downloads.betterthanadventure.net/bta-client/release/v8.0.1/client.jar
+# and records SHA-1 47f9d17b96ac3dba9cff6678485a972cf4ed7f15.
+# That patch records size 58531840. The hashed file below is 58525948 bytes
+# and matches the recorded SHA-1.
+# The same SHA-1 is the maintainer Prism instance jarmods/bta-v8.0.1.jar.
+# That instance is not modified. This path is a separate gitignored copy.
+
+version=8.0.1
+path=upstream/jars/bta.v8.0.1.client.jar
+size=58525948
+sha1=47f9d17b96ac3dba9cff6678485a972cf4ed7f15
+sha256=389f042bfd5c02f2bb282303a679a2371e6d6d8c80c6d7afec0a9f48c749b982
+source-url=https://downloads.betterthanadventure.net/bta-client/release/v8.0.1/client.jar
+instance-zip=upstream/babric/8.0.1/bta_fabric_instance_8.0.1.zip
+instance-zip-size=2090976
+instance-zip-sha256=b6b3b795dbf51f78072dbc4f3731002a8c26d8e816d6f0ebbed104bf952dfbc2
+instance-zip-url=https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/download/v8.0.1/bta_fabric_instance_8.0.1.zip
+loader=net.fabricmc:fabric-loader:0.18.4-bta.11
+client-main-class=net.fabricmc.loader.impl.launch.knot.KnotClient
+
+# Minecraft b1.7.3 client JAR named by the same instance zip
+# patches/net.minecraft.json mainJar. The BTA client JAR is a jarmod over
+# this file. Direct Knot launch must merge both. This build does not download it.
+minecraft-version=b1.7.3
+minecraft-path=upstream/jars/minecraft.b1.7.3.client.jar
+minecraft-size=1465375
+minecraft-sha1=43db9b498cb67058d2e12d394e6507722e71bb45
+minecraft-sha256=af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c
+minecraft-source-url=https://launcher.mojang.com/v1/objects/43db9b498cb67058d2e12d394e6507722e71bb45/client.jar

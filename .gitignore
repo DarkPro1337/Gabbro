@@ -20,6 +20,7 @@
 
 # Local server instances and measurements
 /run/
+/logs/
 
 # Crash and profiler dumps
 hs_err_pid*.log

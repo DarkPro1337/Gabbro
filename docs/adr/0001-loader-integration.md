@@ -18,7 +18,7 @@ HalpLibe is not a loader requirement. The zip contains `mods/halplibe-6.2.0+8.0.
 
 The loader's game id is `minecraft`, and the builtin mod version is the normalized game version. For this JAR that version is `8.0.1`. `fabric.mod.json` depends on `minecraft` `8.0.1`, which rejects a different loader-reported version when the mod is dropped into `mods/` by hand. Gabbro also refuses to initialize when `Global.VERSION` is not `8.0.1`. Both checks compare version strings. Neither hashes the JAR. SHA-256 verification stays in Gradle (`verifyUpstream` and `verifyBabric`) and runs before compilation against the game JAR.
 
-The tested server JVM is the Gradle Java 21 toolchain, normally Temurin 21. JDK 17 is the version BTA documents and is not installed in this workspace.
+The tested server JVM is the Gradle Java 21 toolchain, normally Temurin 21. JDK 17 is the version BTA documents and is installed in this workspace. A Java 17 server run has not been executed.
 
 `MinecraftServer.main` constructs `new Thread(server, "Server thread")` and starts it. The Fabric entrypoint runs on the launcher thread before that. Gabbro treats the thread that enters `doTick()` as the owner of the tick and of `stopServer()`.
 

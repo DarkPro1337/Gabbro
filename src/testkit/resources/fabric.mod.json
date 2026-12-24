@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "gabbro-testkit",
+  "version": "${version}",
+  "name": "Gabbro TestKit",
+  "description": "Client-side driver for Gabbro connected-player benchmarks. Not part of the server.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "org.gabbromc.gabbro.testkit.client.TestKitClient"
+    ]
+  },
+  "mixins": [
+    "gabbro-testkit.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.4-bta.11",
+    "minecraft": "8.0.1",
+    "java": ">=17"
+  }
+}
