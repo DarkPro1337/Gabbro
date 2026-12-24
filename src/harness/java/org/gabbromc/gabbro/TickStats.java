@@ -40,6 +40,25 @@ public final class TickStats {
     private long intervalCount;
     private long intervalSumNanos;
 
+    /**
+     * Clears every sample and interval. Used by a periodic reporter that reuses one instance.
+     * Lifetime {@link #SERVER} recording does not call this.
+     */
+    public void reset() {
+        size = 0;
+        next = 0;
+        count = 0;
+        sumNanos = 0;
+        maxNanos = 0;
+        overBudget = 0;
+        hasBegin = false;
+        open = false;
+        lastBeginNanos = 0;
+        openStartNanos = 0;
+        intervalCount = 0;
+        intervalSumNanos = 0;
+    }
+
     public void begin(long now) {
         if (hasBegin) {
             long interval = now - lastBeginNanos;
@@ -79,6 +98,14 @@ public final class TickStats {
         if (size < CAPACITY) {
             size++;
         }
+    }
+
+    public long intervalCount() {
+        return intervalCount;
+    }
+
+    public long intervalSumNanos() {
+        return intervalSumNanos;
     }
 
     public Snapshot snapshot() {
