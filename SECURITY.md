@@ -1,13 +1,20 @@
-# Security policy
+# Security Policy
 
-## Supported versions
+## Supported Versions
 
-Gabbro is experimental and currently targets Better than Adventure! 8.0.1. There are no supported binary releases.
+Gabbro is experimental and currently targets Better than Adventure! 8.0.1.
+There are no supported binary releases.
 
-## Reporting a vulnerability
+## Reporting a Vulnerability
 
-GitHub private vulnerability reporting is the intended reporting channel, but it is not currently enabled.
+Please report security vulnerabilities through
+[GitHub private vulnerability reporting](https://github.com/DarkPro1337/Gabbro/security/advisories/new).
 
-Until a private reporting channel is available, do not disclose unpublished vulnerability details through public issues or pull requests.
+Include the following information:
 
-Include the affected component, a description of the issue, its potential impact, and the relevant BTA and Java versions.
+- A description of the vulnerability and its potential impact.
+- Steps to reproduce the issue.
+- The affected Gabbro revision.
+- The relevant BTA and Java versions.
+
+Do not disclose unpublished vulnerabilities through public issues or pull requests.
