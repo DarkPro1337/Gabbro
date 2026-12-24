@@ -1,79 +1,73 @@
 # Gabbro
 
-> Not an official Minecraft product. Not approved by or associated with Mojang, Microsoft, or the Better than Adventure! team.
+Gabbro is an experimental server-side mod for [Better than Adventure!](https://www.betterthanadventure.net/), focused on performance, observability, and a future plugin API.
 
-Gabbro is an experimental server-side mod for [Better than Adventure!](https://www.betterthanadventure.net/). The idea is to bring some of what Paper and Lithium do for modern Minecraft to BTA, with a small plugin API eventually.
+Inspired by Paper and Lithium, Gabbro extends the existing dedicated server through Babric and Mixin rather than replacing it. Its goal is to improve server performance while preserving compatibility with existing BTA clients and worlds.
 
-I'm currently working on server performance. Gabbro uses Babric and Mixin to patch the existing server, so there's no separate server implementation to maintain. I'd like existing BTA clients and worlds to keep working without modification.
+## Features
+
+- **Loaded-chunk optimization** — an alternative lookup implementation with measured MSPT improvements in tested TestKit workloads.
+- **Observability** — opt-in server-loop and tick-phase measurements for diagnosing performance bottlenecks.
+- **Benchmarking** — reproducible server benchmarks with automated connected-player workloads and Linux x86_64 headless client support.
+- **Regression testing** — differential verification of loaded-chunk behavior and saved block state.
 
 ## Project status
 
-Gabbro targets BTA 8.0.1 and is still in development. There are no releases yet.
+Gabbro currently targets **Better than Adventure! 8.0.1** and remains experimental.
 
-The initial server integration and profiling tools are in place. I've tested the server with an unmodified BTA client, including saving and reopening the world. Loaded-chunk lookup is implemented and off by default. Opt-in server-loop and tick-phase observability is implemented and off by default. A TestKit measurement for the tested workloads is in the [M2.2 findings](docs/benchmarks/m2.2-findings.md). Observability overhead for the tested workloads is in the [observability findings](docs/benchmarks/server-loop-observability-findings.md). Neither is a general performance claim.
+Performance optimizations and detailed observability are disabled by default. Existing BTA clients do not need to install Gabbro.
 
-There's no plugin API yet.
+The plugin API is planned but not yet implemented. There are no published releases.
+
+See the [benchmark findings](docs/benchmarks/m2.2-findings.md) and [project plan](docs/architecture/gabbro-project-plan.md) for more information.
 
 ## Building
 
-You'll need JDK 21 and the following files:
+Requirements:
+
+- JDK 21
+- [BTA 8.0.1 server JAR](https://downloads.betterthanadventure.net/bta-server/release/v8.0.1/bta.v8.0.1.server.jar)
+- [Babric server distribution for BTA 8.0.1](https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/tag/v8.0.1)
+
+Proprietary upstream artifacts must be supplied locally. The build does not download them.
+
+Place the downloaded files at:
 
 | File | Location |
 | --- | --- |
-| [BTA 8.0.1 server JAR](https://downloads.betterthanadventure.net/bta-server/release/v8.0.1/bta.v8.0.1.server.jar) | `upstream/jars/bta.v8.0.1.server.jar` |
-| [Babric server distribution for 8.0.1](https://github.com/Turnip-Labs/bta-fabric-instance-repo/releases/tag/v8.0.1) | `upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip` |
-
-The build checks these files against `upstream.lock` and `babric.lock`. You'll need to obtain them yourself.
+| BTA server JAR | `upstream/jars/bta.v8.0.1.server.jar` |
+| Babric server distribution | `upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip` |
 
 ```sh
 ./gradlew build
 ```
 
-On Windows, use `.\gradlew.bat` instead of `./gradlew`. The mod JAR is built into `build/libs/`.
+On Windows, use `.\gradlew.bat`.
 
-Gabbro is compiled for Java 17. Java 21 is the runtime I use for benchmarks; Java 17 has also passed the server smoke tests and a short profiling run.
+The resulting mod JAR is located in `build/libs/`. Upstream artifacts are verified against the repository's lock files.
 
-## Local development
-
-```sh
-./gradlew harnessTest
-./gradlew check
-./gradlew smokeTest
-```
-
-`harnessTest` can run without the BTA server files. `check` also verifies the game, loader and mod artifacts. `smokeTest` starts the original server, Babric without Gabbro, Babric with Gabbro twice (cold, then warm on that world), and Gabbro once with observability enabled, then checks their shutdowns.
-
-To start a server and connect a BTA client locally:
-
-```sh
-./gradlew profileSession --console=plain
-```
-
-Connect to `127.0.0.1:35583`. You can use `profile connected-idle 10 120` in the server console to collect a two-minute JFR recording after a ten-second warmup. The server stays running after the recording finishes.
-
-The development tasks use disposable worlds under `run/`. They aren't intended for hosting a live server.
-
-`clientBenchmark` runs one TestKit session on the Prism backend by default. `headlessClientBenchmark` is the direct-client backend for the same workloads. `clientBenchmarkMatrix` orders those sessions into explicit pairs. `gabbro.bench.backend` selects `prism` or `headless`. Setup is in [TestKit](docs/testkit.md) and [the matrix runner](docs/benchmarks/matrix.md).
-
-`differentialCheck` compares loaded-chunk behavior on disposable worlds. It is a correctness check, not a benchmark. The rules are in [differential testing](docs/differential.md).
+Gabbro targets Java 17 bytecode. Java 21 is the primary tested server runtime. Java 17 has completed `smokeTest` and a five-second idle profile probe. Connected-player workloads have not been run on Java 17.
 
 ## Documentation
 
 - [Local development](docs/development.md)
 - [Project plan](docs/architecture/gabbro-project-plan.md)
-- [Babric and Mixin integration](docs/adr/0001-loader-integration.md)
 - [Benchmark methodology](docs/benchmarks/methodology.md)
-- [Idle server baseline](docs/benchmarks/m2.0-findings.md)
-- [Connected-player profiling](docs/benchmarks/m2.1-findings.md)
-- [Loaded-chunk lookup](docs/adr/0002-loaded-chunk-lookup.md)
-- [M2.2 findings](docs/benchmarks/m2.2-findings.md)
-- [Paired benchmark matrix](docs/benchmarks/matrix.md)
-- [Differential regression testing](docs/differential.md)
-- [Server-loop observability](docs/observability.md)
-- [Observability findings](docs/benchmarks/server-loop-observability-findings.md)
+- [Performance findings](docs/benchmarks/m2.2-findings.md)
+- [TestKit](docs/testkit.md)
+- [Observability](docs/observability.md)
+- [Differential testing](docs/differential.md)
+
+## Contributing
+
+Contributions, bug reports, and performance findings are welcome.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and [SECURITY.md](SECURITY.md) for vulnerability reporting.
 
 ## License
 
-Gabbro's original code is licensed under the [MIT License](LICENSE). See [Third-party notices](THIRD_PARTY_NOTICES.md) for separately licensed components.
+Gabbro's original code is licensed under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for separately licensed components.
 
-Gabbro does not distribute Minecraft or BTA game binaries or assets.
+Gabbro does not distribute Minecraft or BTA game binaries, decompiled sources, or assets.
+
+**Not an official Minecraft product. Not approved by or associated with Mojang, Microsoft, or the Better than Adventure! team.**

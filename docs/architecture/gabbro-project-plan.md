@@ -360,7 +360,9 @@ Scheduled upstream checks may open a PR with a report, but must not publish rele
 
 Apache-2.0 is proposed for independently developed Gabbro code (or MIT if a minimal license is preferred). It does not apply to Minecraft, Better than Adventure!, or third-party libraries. Mojang/Microsoft and the BTA authors have independent rights. The availability of an unobfuscated JAR does not make its source code open source.
 
-Clarification, 2026-12-13: the maintainer adopted the standard MIT License for Gabbro's original code, Copyright (c) 2026 Artem Chernykh. The Apache-2.0 alternative in the proposal above was not selected for that code. Third-party files keep their own licenses. See `LICENSE` and `THIRD_PARTY_NOTICES.md`. Clarification from the BTA team remains outstanding. The proposal paragraph is unchanged.
+Clarification, 2026-12-13: the maintainer adopted the standard MIT License for Gabbro's original code, Copyright (c) 2026 Artem Chernykh. The Apache-2.0 alternative in the proposal above was not selected for that code. Third-party files keep their own licenses. See `LICENSE` and `THIRD_PARTY_NOTICES.md`. The proposal paragraph is unchanged.
+
+Clarification, 2026-12-15: Jonkadelic, the Better than Adventure! lead developer, said that an ordinary mod does not need separate permission to publish its own source under MIT and a separate mod JAR. Players obtain BTA separately. The repository and any release must exclude BTA and Minecraft binaries, decompiled code, and game assets. That clarification is not an approval of Gabbro, and it does not settle the project name or the `org.gabbromc` namespace.
 
 ### Suitable for publication
 
@@ -389,7 +391,7 @@ Illustrative `.gitignore`:
 
 Review dependencies and licensing before borrowing code from Paper, Lithium, or other reference projects. Independently implementing an idea is different from copying source code. Mechanically translating decompiled Java into another language does not automatically establish a clean-room implementation.
 
-**Before public release:** Clarify BTA-specific terms directly with its team, review the applicable Minecraft EULA and Usage Guidelines, and verify rights to the name, GitHub organization, domain, and Maven namespace. The initial discussion did not identify an explicit license for the BTA game core. The proposed distribution model reduces risk but is not a legal opinion or a guarantee against claims.
+**Before a distributable release:** Review the applicable Minecraft EULA and Usage Guidelines, and verify rights to the name, GitHub organization, domain, and Maven namespace. The 15 December 2026 clarification covers an ordinary mod's own source under MIT and a separate mod JAR. It does not settle those names. The initial discussion did not identify an explicit license for the BTA game core. The proposed distribution model reduces risk but is not a legal opinion or a guarantee against claims.
 
 ## 11. Implementation roadmap
 
@@ -406,16 +408,20 @@ The original estimates are approximate for a single developer without establishe
 
 **First public MVP:** M0–M3 plus release gates. Asynchronous saving is deferred to an experimental phase, or included only after all relevant persistence tests pass. The first release must not depend on the riskiest optimization.
 
+Status, 2026-12-22: M0 and M1 are on `dev`. M2 work on `dev` includes loaded-chunk lookup, differential checks, and opt-in observability. Loaded-chunk lookup and observability stay off by default. M3, the plugin API, has not started. No release has been published. The checklist below gates the first downloadable release. M3 remains part of the original MVP proposal.
+
 ### First-release checklist
 
-- [ ] Verify the name and distribution terms; prepare LICENSE and notices.
-- [ ] Pin upstream and establish Java/loader compatibility.
-- [ ] Configure Gradle, CI, local launch, and testing.
-- [ ] Establish baseline measurements and built-in metrics.
-- [ ] Implement the first verified optimization patch.
+These items gate the first downloadable release.
+
+- [x] Pin BTA 8.0.1, the Babric loader, and Java compatibility. The build emits Java 17 bytecode. Java 21 is the benchmark runtime. On 12 December 2026, Java 17 completed `smokeTest` and a five-second idle profile probe. Connected-player workloads have not been run on Java 17.
+- [x] Configure Gradle, portable Ubuntu and Windows CI, local launch, and testing.
+- [x] Establish baseline measurements and built-in metrics.
+- [x] Implement the first verified optimization. Loaded-chunk lookup is off by default.
+- [ ] Confirm the project name and namespace. `LICENSE` and third-party notices are in the repository. `org.gabbromc` remains provisional.
 - [ ] Implement a minimal API and sample plugin.
-- [ ] Verify client compatibility, saving, restarting, and absence of game classes in the distributed artifact.
-- [ ] Publish release notes, compatibility matrix, and benchmark report.
+- [ ] Before release, verify client compatibility, save and restart, and the absence of game classes in the release JAR. `smokeTest` checks server startup and shutdown on loopback and does not connect a client. Client joins and the placed-block restart were separate manual sessions. `differentialCheck` checks loaded-chunk persistence on disposable worlds. `verifyGabbroJar` checks the current build. No release artifact exists.
+- [ ] Publish release notes, a compatibility matrix, and a benchmark report.
 
 ## 12. Open risks and decisions
 
@@ -426,7 +432,7 @@ The original estimates are approximate for a single developer without establishe
 | R3 — Behavioral changes | Compare vanilla scenarios; explicitly document incompatible or opt-in optimizations. |
 | R4 — Mod incompatibility | Test loader and a limited mod set; control Mixin ordering and conflicts. |
 | R5 — Unsafe plugins | Trusted code, minimal OS privileges, no sandbox guarantees. |
-| R6 — Licensing and branding | Contact BTA; avoid copying code; verify GabbroMC and namespace. |
+| R6 — Licensing and branding | The 15 December 2026 clarification covers an ordinary mod's own source under MIT and a separate mod JAR. Avoid copying code. The name and namespace remain unverified. |
 | R7 — Maintenance complexity | One upstream version in MVP, simple modules; do not implement Folia or Netty prematurely. |
 
 ### Proposed architectural decisions
