@@ -1,32 +1,53 @@
-# Contributing to Gabbro
+# Contributing
 
-Gabbro is an unofficial server-side mod for Better than Adventure! 8.0.1. It is not an official Minecraft product and is not approved by or associated with Mojang, Microsoft, or the Better than Adventure! team.
+Gabbro is an experimental server-side mod for Better than Adventure! 8.0.1. The [README](README.md) describes what is implemented, what is still planned, and the project disclaimer.
 
-The project is experimental. It targets BTA 8.0.1, has no published releases, and has no plugin API. Gabbro's original code is under the MIT License. It does not distribute Minecraft or BTA game binaries, decompiled code, or game assets.
+## Setup
 
-## Development setup
+Install JDK 21. The build emits Java 17 bytecode. Place the BTA server JAR and the Babric distribution where the README describes. The build checks those files and does not download them.
 
-Install JDK 21. The build emits Java 17 bytecode. Obtain the BTA server JAR and Babric distribution yourself and place them where `README.md` describes. The build verifies those files and does not download them.
+[Local development](docs/development.md) explains the server tasks, the disposable worlds under `run/`, and what a passing smoke run does and does not prove.
+
+## Testing
+
+Start here when you do not have the game files:
 
 ```sh
 ./gradlew harnessTest
-./gradlew check
-./gradlew smokeTest
 ```
 
-On Windows, use `.\gradlew.bat`. `harnessTest` does not need the game JAR. `check` also verifies the local game, loader, and Gabbro JAR. `smokeTest` starts disposable servers on loopback.
+On Windows, use `.\gradlew.bat`.
 
-## Git workflow
+With the local BTA and Babric files in place:
 
-- Branch from the latest `dev`.
-- Use [Conventional Commits](https://www.conventionalcommits.org/) for commit and pull request titles.
-- Open pull requests against `dev`. Feature and fix branches are squash-merged.
-- `dev` is integrated into `main` with a merge commit.
-- Do not commit game JARs, decompiled sources, world saves, JFR recordings, credentials, or local benchmark evidence.
-- The maintainer signs local commits. GitHub signs squash and merge commits it creates.
+```sh
+./gradlew check
+./gradlew smokeTest
+./gradlew differentialCheck
+```
+
+`check` verifies those files and the Gabbro JAR. `smokeTest` checks that disposable servers start and shut down. It does not connect a client. `differentialCheck` checks loaded-chunk behavior on disposable worlds, including saved state. The rules are in [differential testing](docs/differential.md).
+
+## Pull requests
+
+Branch from the latest `dev`. Use a [Conventional Commit](https://www.conventionalcommits.org/) title for the commit and the pull request. Open the pull request against `dev`.
+
+Feature and fix branches are squash-merged. `dev` is merged into `main` with a merge commit.
+
+Leave game JARs, decompiled sources, world saves, JFR recordings, credentials, and local benchmark evidence out of the commit.
 
 ## Licensing
 
-Keep Gabbro's own code under the MIT License and preserve `THIRD_PARTY_NOTICES.md`. Do not copy BTA, Minecraft, or decompiled implementation into patches, tests, or documentation. `org.gabbromc` is a provisional package name, not proof of namespace ownership.
+Code written for Gabbro is under the [MIT License](LICENSE).
 
-Report unpublished vulnerabilities as described in [SECURITY.md](SECURITY.md).
+The Gradle Wrapper stays under the Apache License 2.0. Do not relicense these files:
+
+- `gradlew`
+- `gradlew.bat`
+- `gradle/wrapper/gradle-wrapper.jar`
+
+Their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Do not copy BTA, Minecraft, or decompiled game code into patches, tests, or documentation, and do not add game binaries or assets to the repository.
+
+To report a vulnerability, follow [SECURITY.md](SECURITY.md).
