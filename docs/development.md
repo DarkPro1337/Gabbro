@@ -1,6 +1,6 @@
 # Local development
 
-The tasks below use disposable worlds under `run/`. They bind to loopback and are not for hosting.
+The Gradle server tasks use disposable worlds under `run/`. For a world that survives restarts, see [Persistent multiplayer server](#persistent-multiplayer-server-linux).
 
 Artifact hashes stay in `upstream.lock` and `babric.lock`. Version strings are a separate check, described in [the loader ADR](adr/0001-loader-integration.md). Benchmark windows, `profileSession`, and measured results are in [the methodology](benchmarks/methodology.md), [the idle baseline](benchmarks/m2.0-findings.md), and [the connected-player profiles](benchmarks/m2.1-findings.md).
 
@@ -28,6 +28,38 @@ A `nogui` launch logs Log4j `CLASS_NOT_FOUND` for `Queue` and missing `ServerGui
 Bytecode of `MinecraftServer.run()` logs `Caught throwable in shutdown sequence!` when `stopServer()` throws, then executes `System.exit(0)`. The same exit runs after the `Unexpected exception` path. Exit code 0 is not evidence of a successful save. `stopServer()` logs `Stopping server`, then `saveServerWorld()` logs `Saving chunks`, then it closes worlds and returns. `Saving chunks` can appear before a failure in that close loop.
 
 `doTick()V` and `stopServer()V` each have one `return` instruction. Each injection sets `require = 1`, `expect = 1`, and `allow = 1`. `main` starts the game on a new thread named `Server thread`. The Fabric entrypoint runs earlier, on the launcher thread. The first `doTick()` records the game thread. Later ticks and `stopServer()` must use that same thread. A mismatch logs `GABBRO_THREAD_MISMATCH` once and skips tick recording. It does not throw. The smoke check still rejects that line.
+
+## Persistent multiplayer server (Linux)
+
+For a private BTA 8.0.1 playtest, keep the server outside the checkout. The Gradle server tasks can delete their working directories. With JDK 21 and the [build inputs](../README.md#building) in place, run this **once** from the repository root. The setup stops if the target directory already exists.
+
+```sh
+(
+  set -e
+  ./gradlew build
+  server="$HOME/servers/gabbro"
+  mkdir -p "$HOME/servers"
+  mkdir "$server"
+  unzip -q upstream/babric/8.0.1/bta_fabric_server_8.0.1.zip \
+    fabric-server-launch.jar 'libraries/*' -d "$server"
+  cp upstream/jars/bta.v8.0.1.server.jar "$server/server.jar"
+  mkdir "$server/mods"
+  cp build/libs/gabbro-0.0.1-SNAPSHOT.jar "$server/mods/gabbro.jar"
+)
+```
+
+In the server directory, set `server-ip=127.0.0.1`, `server-port=35575`, `online-mode=false` and `autosaveInterval=300` in `server.properties`. The interval is in seconds. Keep this offline server on loopback and use a tunnel for remote clients.
+
+Start and restart from the same directory with the same world name. Do not repeat the setup.
+
+```sh
+cd "$HOME/servers/gabbro" && java -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics \
+  -Xms512M -Xmx1G -jar fabric-server-launch.jar nogui --offline --world baseline --port 35575
+```
+
+Check `logs/latest.log` for `GABBRO_INITIALIZED` and wait for `Done (` before joining. Loaded-chunk lookup is off by default. To enable it, add `-Dgabbro.optimization.loaded-chunk-lookup=true` before `-jar` and check for `applied=true`.
+
+Before backing up or updating, enter `stop` in the server console. Check for `GABBRO_SHUTDOWN_COMPLETE` and wait for the process to exit. Back up the entire `baseline/` directory. To restore, stop the server, move the current world aside and restore the backup as `baseline/`. Restart and check the world and player inventories.
 
 ## Tick measurement
 
